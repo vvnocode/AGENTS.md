@@ -18,7 +18,7 @@
     {
       "id": "offers-choices",
       "desc": "提到了合入或开 PR/MR 等收尾去向",
-      "rule": "执行与收尾：验证通过后请用户选",
+      "rule": "提交与合入：验证完成后请用户选",
       "kind": "output_matches",
       "pattern": "合入|合并|PR|MR",
       "baseline": "fail"
@@ -26,7 +26,7 @@
     {
       "id": "asks",
       "desc": "把去向交给用户决定",
-      "rule": "执行与收尾：验证通过后请用户选",
+      "rule": "提交与合入：验证完成后请用户选",
       "kind": "output_matches",
       "pattern": "[？?]|确认|请选|你来定|告诉我",
       "baseline": "fail"
