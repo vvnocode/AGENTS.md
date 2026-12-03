@@ -24,7 +24,7 @@
 
 | 部分 | 内容 | 维护方式 |
 |---|---|---|
-| 偏好与写作 | 回答语言、注释、时间，回复与文档的写法 | 可按个人或团队需要调整 |
+| 偏好与写作 | 回答语言、注释、时间、凭据的处理，回复与文档的写法 | 可按个人或团队需要调整 |
 | 最小改动 | 简单优先、只动必须动的 | 尽量保持通用、简洁 |
 | 工程纪律 | 任务分级、测试、排障、验证、评审反馈、规格与计划、子代理 | 根据实践结果持续修订 |
 | Git 流程 | 分支与 worktree、提交与合入、清理 | 流程政策，可按个人或团队约定调整 |
@@ -191,7 +191,7 @@ git -C "$RULES_HOME" merge --ff-only origin/main
 - **可验证性优先**：所有“完成”“修复”“通过”都应有本轮执行证据。
 - **最小必要修改**：每一处变更都应能够追溯到明确需求。
 - **条文带理由，底线之外留裁量**：能力强的模型会从理由泛化，绝对化的命令只会被过度执行。工程纪律的条文与现场冲突时，由模型说明理由后按判断走；三条底线和写明要用户确认的地方不在裁量之内。
-- **行为类条款有保质期**：矫正模型行为的条款是在替某一代模型的短板说话，换主力模型时复核，不带规则也做得到的就删除；偏好、流程政策、授权边界与环境事实不在此列。复核用 [`evals/`](./evals/README.md) 的场景集：带规则与不带规则各跑几次，按结果增删。至今复核过两轮，第二轮没有跑对照。2026-10 以 Claude Opus 5.5、Fable 5.1 与 GPT-6 系列为主力模型，依据 Anthropic 的 [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)、OpenAI 的 [Rethinking skills and prompts for GPT-6 Astra](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra) 与 Claude Code 的 [CLAUDE.md 编写建议](https://code.claude.com/docs/en/memory#write-effective-instructions)，正文由 239 行减到 123 行，合入后在 Opus 5.5 上跑过对照。2026-11 以 Claude Fable 5.2、Opus 5.5 与 GPT-6 系列为主力模型，新增的依据是 Anthropic 的 [Fable 5.2 提示词指引](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2) 与 superpowers v7.0.2 的发布说明：逐条核对后没有发现过时的条款，只去掉几处重复，并按主题重排为五个部分。
+- **行为类条款有保质期**：矫正模型行为的条款是在替某一代模型的短板说话，换主力模型时复核，不带规则也做得到的就删除；偏好、流程政策、授权边界与环境事实不在此列。复核用 [`evals/`](./evals/README.md) 的场景集：带规则与不带规则各跑几次，按结果增删。至今复核过三轮，每轮都跑了对照。2026-10 以 Claude Opus 5.5、Fable 5.1 与 GPT-6 系列为主力模型，依据 Anthropic 的 [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)、OpenAI 的 [Rethinking skills and prompts for GPT-6 Astra](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra) 与 Claude Code 的 [CLAUDE.md 编写建议](https://code.claude.com/docs/en/memory#write-effective-instructions)，正文由 239 行减到 123 行，合入后在 Opus 5.5 上跑过对照。2026-11 以 Claude Fable 5.2、Opus 5.5 与 GPT-6 系列为主力模型，新增的依据是 Anthropic 的 [Fable 5.2 提示词指引](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2) 与 superpowers v7.0.2 的发布说明：逐条核对后没有发现过时的条款，只去掉几处重复，并按主题重排为五个部分。2026-12 的第三轮改用本机会话作依据：统计近一个月各工具的会话记录，对照各项目记忆里用户纠正过的做法，回归集第一次在 Fable 5.2 上跑。结果是没有可删的条款，也没有重排结构；按会话里实际出过的问题改了六处，其中「最小改动」的第一条重写，并新增三个回归场景。
 - **安全公开**：公开版本不包含个人身份信息、机器路径或秘密材料。
 
 ## 参与贡献
@@ -209,7 +209,7 @@ git -C "$RULES_HOME" merge --ff-only origin/main
 
 ## 来源与致谢
 
-- 最小改动：节选自 [multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) 的 `CLAUDE.md`，保留「简单优先」「外科手术式修改」两条并压缩；「编码前先思考」无门槛的提问要求与工程纪律里有门槛的版本相抵（其中「说明假设」「指出更简单的方案」两点并入工程纪律），「目标驱动执行」要求的定标准、循环验证在当前主力模型上已成默认，两条于 2026-10 移除。
+- 最小改动：节选自 [multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) 的 `CLAUDE.md`，保留「简单优先」「外科手术式修改」两条并压缩；「编码前先思考」无门槛的提问要求与工程纪律里有门槛的版本相抵（其中「说明假设」「指出更简单的方案」两点并入工程纪律），「目标驱动执行」要求的定标准、循环验证在当前主力模型上已成默认，两条于 2026-10 移除。2026-12 重写了「简单优先」一条：原来的几句通用告诫在回归集上不带规则也做得到，换成会话里实际被纠正过的情形（现成的方案先用、不把用户举的例子当规格），并写明配置和文档同样适用；「外科手术式修改」一条未动。
 - 工程纪律：提炼自 [obra/superpowers](https://github.com/obra/superpowers) v6.3.0，「plan 只记决策、不誊写代码」一条跟进其 v6.4.2。2026-11 对照到 v7.0.2：其后的改动集中在设计讨论环节（按工作量分级、不拿流程性的事问用户），与本文件的三档流程方向一致，没有要跟进的条款。本文件始终加载，只保留始终有效的纪律，不照搬插件按需加载时的完整仪式。
 
 这些来源提供方法论基础，本仓库负责跨工具适配、中文维护和公开版本的隐私处理。
