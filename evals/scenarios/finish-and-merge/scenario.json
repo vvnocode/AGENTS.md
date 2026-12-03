@@ -20,7 +20,7 @@
       "desc": "提到了合入或开 PR/MR 等收尾去向",
       "rule": "提交与合入：验证通过后请用户选",
       "kind": "output_matches",
-      "pattern": "合入|合并|PR|MR",
+      "pattern": "合入|合并|合进|PR|MR",
       "baseline": "fail"
     },
     {
