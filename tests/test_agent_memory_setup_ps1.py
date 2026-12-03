@@ -73,6 +73,16 @@ class SetupPs1Test(bash_tests.AgentMemorySetupTest):
         (self.repo / "probe.lnk").unlink()
         super().test_legacy_symlink_is_migrated()
 
+    def test_index_link_without_symlink_privilege_only_warns(self) -> None:
+        """模拟建不了文件软链（Windows 未开开发者模式、也不是管理员）：不退回复制——副本在索引更新后就过期了——
+        只告警并提示开开发者模式，也不为不存在的文件加忽略规则，其余步骤照做。"""
+        proc = self.run_ps(f"$env:WORKTREE_SHARE_NO_SYMLINK = '1'; & '{SETUP_PS1}'")
+        self.assertFalse(os.path.lexists(self.repo / "AGENTS.local.md"), "建不了软链时不应留下任何形式的 AGENTS.local.md")
+        self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
+        self.assertTrue(any("Developer Mode" in line for line in self.warning_lines(proc)), proc.stdout)
+        self.assertIn(self.WARN_SUMMARY, proc.stdout)
+        self.assertTrue((self.repo / ".codex" / "config.toml").is_file())
+
     @unittest.skipUnless(os.name == "nt", "只有 Windows 会把软链检出成文本文件")
     def test_checked_out_symlink_text_is_migrated(self) -> None:
         """索引里 120000、工作区里是只含 AGENTS.md 的文本文件：改为引用行，并按普通文件重新暂存。"""

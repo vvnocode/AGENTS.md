@@ -8,6 +8,9 @@
 #
 # 共享规则：
 # - 文件复制（内容静态、体积小，真实文件不受尾斜杠忽略规则影响）；目录软链（.memory 必须单一写入者，skills 只读）。
+# - dsh 的记忆索引入口（setup 在根工作区建的相对软链 AGENTS.local.md -> .memory/MEMORY.md）不在清单里，清单处理完之后单独做：
+#   worktree 里读得到 .memory/MEMORY.md 时按同一文本重建软链，读不到就不建。不复制，是因为索引的副本一更新就过期；
+#   只认这一条，是因为别的相对软链目标未必在 worktree 里，那些照旧按文件复制。
 # - 只共享「根工作区有、未入库、已被忽略」的项；未入库也未忽略的视为待提交，只告警不共享。
 # - 工具配置目录（.claude / .codex / .agents / .gemini / .opencode / .cursor）按整目录列入清单：整目录被忽略就整目录软链，
 #   其下 commands、hooks、skills、settings 一并可见；目录含入库文件（如 .claude/skills 入库）或目录本身未被忽略（只有
@@ -33,6 +36,9 @@ set -euo pipefail
 
 BUILTIN="CLAUDE.md AGENTS.md GEMINI.md .mcp.json opencode.json .env .env.* .memory .claude .codex .agents .gemini .opencode .cursor"
 NEVER=".claude/settings.local.json .claude/worktrees"
+# setup 第 6 步建的记忆索引入口：链接名与链接文本（相对路径，在哪个工作区里就指向哪个工作区的 .memory）
+INDEX_LINK="AGENTS.local.md"
+INDEX_TARGET=".memory/MEMORY.md"
 CONF=".worktree-share"
 EXCLUDE_MARK="# agent-memory-setup：worktree 共享项"
 N_NEW=0; N_OK=0; N_WARN=0
@@ -159,6 +165,39 @@ share_item() {
     share_one "$root" "$wt" "$rel"
 }
 
+# 记忆索引入口：根工作区有 setup 建的那条软链时，在 worktree 里按同一文本重建。放在清单处理完之后调用——这时 .memory 有没有
+# 共享进来已有定论，不依赖清单的排序（sort 的结果随 locale 变）。每个分支要么建出读得到索引的软链，要么不建并说明原因，
+# 不留悬空软链。
+share_index_link() {
+    local root=$1 wt=$2 src dst
+    src="$root/$INDEX_LINK"; dst="$wt/$INDEX_LINK"
+    # 根工作区没有这条软链，或它是用户自己的文件 / 指向别处的软链：不归这一步管
+    { [ -L "$src" ] && [ "$(readlink "$src")" = "$INDEX_TARGET" ]; } || return 0
+    [ -z "$(git -C "$root" ls-files -- "$INDEX_LINK" | head -1)" ] || return 0      # 已入库：worktree 检出自带
+    if ! git -C "$root" check-ignore -q -- "$INDEX_LINK"; then
+        warn "$INDEX_LINK 未入库也未忽略，视为待提交，不共享"
+        return 0
+    fi
+    if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$INDEX_TARGET" ]; then N_OK=$((N_OK + 1)); return 0; fi
+    # 同名的真实文件即便内容与索引相同也只是副本，不算已就位
+    if [ -L "$dst" ] || [ -e "$dst" ]; then
+        warn "$INDEX_LINK 在 worktree 里已存在且不是指向 $INDEX_TARGET 的软链，未覆盖"
+        return 0
+    fi
+    if [ ! -f "$wt/$INDEX_TARGET" ]; then
+        warn "$INDEX_LINK 未建：worktree 里没有 ${INDEX_TARGET}（.memory 没有共享进来），建了也是悬空软链"
+        return 0
+    fi
+    ln -s "$INDEX_TARGET" "$dst"
+    if ! ensure_ignored "$wt" "$INDEX_LINK"; then
+        rm -f "$dst"
+        warn "$INDEX_LINK 共享后仍未被忽略，已撤销：请检查忽略规则"
+        return 0
+    fi
+    echo "· 已链 $INDEX_LINK"
+    N_NEW=$((N_NEW + 1))
+}
+
 do_link() {
     local wt root rel
     wt=$(realpath_of "$1")
@@ -172,6 +211,7 @@ do_link() {
         [ -n "$rel" ] || continue
         share_item "$root" "$wt" "$rel"
     done < <(build_list "$root" "$wt")
+    share_index_link "$root" "$wt"
     echo "✓ 新建 ${N_NEW}，已就位 ${N_OK}，告警 ${N_WARN}"
     # 新 worktree 开会话前把 Codex 记忆同步到主工作区的 .memory（memory-sync.sh）；尽力而为，不影响本脚本退出码
     local sync_sh

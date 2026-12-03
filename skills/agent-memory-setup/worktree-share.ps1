@@ -11,6 +11,12 @@ Same contract as worktree-share.sh (read its header for the rationale):
     fallback: git (2.37.3 verified on Windows 10) treats a junction as a plain directory, so `git worktree remove`
     walks through it and deletes the main worktree's files; an existing junction is reported, never accepted.
     Setting WORKTREE_SHARE_NO_SYMLINK=1 simulates the missing privilege (used by the tests).
+  - the dsh memory-index entry (the relative symbolic link AGENTS.local.md -> .memory/MEMORY.md that setup creates in
+    the main worktree) is not a list item; it is handled after the list: when the worktree can read .memory/MEMORY.md
+    the link is recreated with the same text, otherwise nothing is created. It is never copied (a copy of the index
+    goes stale as soon as the index changes), and without the symlink privilege it is skipped with a warning. Only
+    this one link is treated that way: other relative links may point at something the worktree does not have, so
+    they keep being copied as files.
   - only items that exist in the main worktree, are untracked and are gitignored get shared; untracked-but-not-ignored
     items count as pending commits and are only reported.
   - tool config directories (.claude / .codex / .agents / .gemini / .opencode / .cursor) are listed as whole directories:
@@ -46,6 +52,10 @@ $IsWin = $env:OS -eq 'Windows_NT'
 $Builtin = @('CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.mcp.json', 'opencode.json', '.env', '.env.*',
              '.memory', '.claude', '.codex', '.agents', '.gemini', '.opencode', '.cursor')
 $Never = @('.claude/settings.local.json', '.claude/worktrees')
+# The memory-index entry setup creates (step 6): link name and link text. The text is relative, so in whichever worktree
+# the link lives it points at that worktree's .memory. Compared with the separators normalised to /
+$IndexLink = 'AGENTS.local.md'
+$IndexTarget = '.memory/MEMORY.md'
 # Directories whose own files may be copied one by one when a directory link cannot be created (static tool config).
 # .memory (single writer) and skills trees are NOT in this list: file-by-file copies of those would diverge.
 $CopyFallback = @('.claude', '.codex', '.agents', '.gemini', '.opencode', '.cursor')
@@ -234,6 +244,54 @@ function Share-Item([string]$Root, [string]$Wt, [string]$Rel) {
     }
     Share-One $Root $Wt $Rel
 }
+# File symbolic link carrying the relative text $Text; $false when it cannot be created (no privilege). Created from the
+# link's own directory: that is where a relative target resolves, and Windows PowerShell 5.1 refuses a target it cannot find
+function New-RelativeFileLink([string]$Dst, [string]$Text) {
+    if ($env:WORKTREE_SHARE_NO_SYMLINK -eq '1') { return $false }
+    Push-Location -LiteralPath (Split-Path $Dst -Parent)
+    try { New-Item -ItemType SymbolicLink -Path (Split-Path $Dst -Leaf) -Value $Text -ErrorAction Stop | Out-Null; return $true }
+    catch { return $false }
+    finally { Pop-Location }
+}
+# The memory-index entry: when the main worktree holds the link setup created, recreate it in the worktree with the same
+# text. Called after the list has been processed -- by then it is settled whether .memory got shared, so nothing depends
+# on the order of the list. Every branch either creates a link that can read the index or creates nothing and says why;
+# a dangling link is never left behind.
+function Share-IndexLink([string]$Root, [string]$Wt) {
+    $src = Join-Path $Root $IndexLink; $dst = Join-Path $Wt $IndexLink
+    # no such link in the main worktree, or it is the user's own file / a link to somewhere else: not this step's business
+    $text = Get-LinkTarget $src
+    if ($null -eq $text -or $text.Replace('\', '/') -ne $IndexTarget) { return }
+    $tracked = @(Invoke-Git $Root ls-files -- $IndexLink)
+    if ($tracked.Count -gt 0 -and $tracked[0]) { return }   # tracked: the checkout brings it
+    Invoke-Git $Root check-ignore -q -- $IndexLink | Out-Null
+    if ($script:GitExit -ne 0) {
+        Warn "$IndexLink is untracked and not ignored, treated as a pending commit, not shared"
+        return
+    }
+    $have = Get-LinkTarget $dst
+    if ($null -ne $have -and $have.Replace('\', '/') -eq $IndexTarget) { $script:Kept++; return }
+    # a real file of the same name is only a copy, even with the index's content: not accepted as in place
+    if ($null -ne $have -or (Test-Path -LiteralPath $dst)) {
+        Warn "$IndexLink already exists in the worktree and is not a link to ${IndexTarget}, left unchanged"
+        return
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $Wt '.memory') 'MEMORY.md') -PathType Leaf)) {
+        Warn "$IndexLink not created: the worktree has no $IndexTarget (.memory was not shared into it), the link would dangle"
+        return
+    }
+    if (-not (New-RelativeFileLink $dst $text)) {
+        Warn "$IndexLink is not shared: creating a symbolic link needs Developer Mode (Settings > For developers) or an elevated shell; enable one and re-run. It is not copied instead: a copy of the index goes stale as soon as the index changes"
+        return
+    }
+    if (-not (Ensure-Ignored $Wt $IndexLink)) {
+        (Get-Item -LiteralPath $dst -Force).Delete()
+        Warn "$IndexLink is still not ignored after sharing, undone: check the ignore rules"
+        return
+    }
+    Write-Host "* linked $IndexLink"
+    $script:New++
+}
 function Invoke-Link([string]$Path) {
     $wt = Get-NormalizedPath $Path
     $root = Get-MainWorktree $wt
@@ -243,6 +301,7 @@ function Invoke-Link([string]$Path) {
     }
     Write-Host "=== worktree sharing: $root -> $wt ==="
     foreach ($rel in Build-List $root $wt) { Share-Item $root $wt $rel }
+    Share-IndexLink $root $wt
     Write-Host "+ new $($script:New), kept $($script:Kept), warnings $($script:Warn)"
     # Sync Codex memories into the main worktree's .memory before a session starts there (memory-sync.ps1);
     # best effort: run with the current PowerShell host, never change this script's exit code

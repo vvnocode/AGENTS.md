@@ -5,6 +5,8 @@
 - 全新仓库一跑到位：CLAUDE.md 只含一行 @AGENTS.md 引用、.memory/MEMORY.md、.claude/settings.local.json 指向仓内 .memory、
   .gitignore 忽略 settings.local.json、.codex/config.toml 不再关 Codex 记忆（由 memory-sync 同步回 .memory）；默认不往 AGENTS.md 写记忆节（全局规则承担）
 - 旧接线写的 [memories] 三 false 块被整块删除；用户自定义 [memories] 保留并告警；全局 features.memories 未开只提示不代开
+- dsh 的记忆索引入口：AGENTS.local.md 是指向 .memory/MEMORY.md 的相对软链并被忽略；已被通配规则忽略时不追加字面行；
+  用户自己的 AGENTS.local.md（真实文件或指向别处的软链）不动、只告警
 - 重跑幂等：第二次运行后所有产物字节不变
 - 只有 CLAUDE.md 的仓库：改名为 AGENTS.md 并写引用行，正文不丢
 - 旧做法留下的 CLAUDE.md -> AGENTS.md 软链：自动改为引用行（普通文件）
@@ -216,6 +218,111 @@ class AgentMemorySetupTest(unittest.TestCase):
         proc = self.run_setup()
         self.assertIn("memories = true", proc.stdout)
         self.assertEqual(global_cfg.read_text(encoding="utf-8"), 'model = "x"\n')
+
+    # ── 第 6 步：dsh 的记忆索引入口 AGENTS.local.md ──
+    def require_file_symlink(self) -> None:
+        """本机建不了文件软链（Windows 未开开发者模式、也不是管理员）就跳过；那种情形由 .ps1 子类的无特权用例覆盖。"""
+        probe = self.repo / "probe.lnk"
+        try:
+            probe.symlink_to("AGENTS.md")
+        except OSError as exc:
+            self.skipTest(f"本机无权建文件软链：{exc}")
+        probe.unlink()
+
+    def link_text(self, path: Path) -> str:
+        """软链里存的目标文本；setup.ps1 在 Windows 上写反斜杠，统一成正斜杠再比。"""
+        return os.readlink(path).replace("\\", "/")
+
+    def warning_lines(self, proc: subprocess.CompletedProcess) -> list[str]:
+        """输出里的告警行。只断言「有告警」区分不开是哪一步报的，所以按行取出来再点名。"""
+        return [line for line in proc.stdout.splitlines() if line.startswith(self.WARN_MARK)]
+
+    def test_index_link_is_created_for_dsh(self) -> None:
+        """全新仓库：AGENTS.local.md 是指向 .memory/MEMORY.md 的相对软链，读到的是索引本身而不是副本，且被 git 忽略。
+        dsh 把仓根的 AGENTS.local.md 当本地 overlay 随规则一起载入，索引因此在第一轮就进了上下文。"""
+        self.require_file_symlink()
+        proc = self.run_setup()
+        link = self.repo / "AGENTS.local.md"
+        self.assertTrue(link.is_symlink(), proc.stdout)
+        # 相对目标：仓库换路径仍有效，worktree 里按同一文本重建也指向那里的 .memory
+        self.assertEqual(self.link_text(link), ".memory/MEMORY.md")
+        index = self.repo / ".memory" / "MEMORY.md"
+        index.write_text(index.read_text(encoding="utf-8") + "- [口令](x.md) — FROTZ\n", encoding="utf-8")
+        self.assertIn("FROTZ", link.read_text(encoding="utf-8"), "经链接读到的必须是当前索引，不能是建链时的副本")
+        ignored = subprocess.run(["git", "check-ignore", "-q", "AGENTS.local.md"], cwd=self.repo, check=False)
+        self.assertEqual(ignored.returncode, 0, "AGENTS.local.md 是本机入口，必须被忽略")
+        # 只看这一步自己有没有告警：别的提示（如 .ps1 在没有 python 命令的机器上那一行）与本用例无关
+        self.assertFalse(any("AGENTS.local.md" in line for line in self.warning_lines(proc)), proc.stdout)
+
+    def test_index_link_respects_existing_ignore_pattern(self) -> None:
+        """仓库已经用通配规则（*.local.md）忽略了它：不再往 .gitignore 追加字面行。"""
+        self.require_file_symlink()
+        (self.repo / ".gitignore").write_text("*.local.md\n", encoding="utf-8")
+        self.run_setup()
+        self.assertTrue((self.repo / "AGENTS.local.md").is_symlink())
+        self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
+
+    # dsh 每条指令链的默认预算（字节）；超了它先丢最宽泛的文件，也就是仓根 AGENTS.md（0.2.2-rc.5 实测）
+    DSH_BUDGET = "65536"
+
+    def make_oversized_chain(self) -> None:
+        """把仓根 AGENTS.md 与记忆索引写到合计超过 dsh 的预算：约 40KB + 约 30KB。"""
+        (self.repo / "AGENTS.md").write_text("# 规则\n" + "- rule\n" * 5700, encoding="utf-8")
+        (self.repo / ".memory").mkdir(exist_ok=True)
+        (self.repo / ".memory" / "MEMORY.md").write_text("# 记忆索引\n\n" + "- item\n" * 4300, encoding="utf-8")
+
+    def test_index_link_is_not_created_when_over_dsh_budget(self) -> None:
+        """规则文件加索引已超过 dsh 的预算：再挂上索引，dsh 会把仓根 AGENTS.md 整个丢掉。这时不建软链，
+        告警给出预算数字，其余步骤照做。"""
+        self.make_oversized_chain()
+        proc = self.run_setup()
+        self.assertFalse(os.path.lexists(self.repo / "AGENTS.local.md"), "超预算时不应建索引入口")
+        self.assertTrue(any(self.DSH_BUDGET in line and "AGENTS.local.md" in line for line in self.warning_lines(proc)), proc.stdout)
+        self.assertIn(self.WARN_SUMMARY, proc.stdout)
+        self.assertTrue((self.repo / ".codex" / "config.toml").is_file())
+
+    def test_existing_index_link_over_budget_is_warned_and_kept(self) -> None:
+        """软链建好之后索引长过了预算：重跑时告警给出预算数字，软链是用户已有的状态，不删。"""
+        self.require_file_symlink()
+        self.run_setup()
+        self.make_oversized_chain()
+        proc = self.run_setup()
+        self.assertTrue((self.repo / "AGENTS.local.md").is_symlink())
+        self.assertTrue(any(self.DSH_BUDGET in line and "AGENTS.local.md" in line for line in self.warning_lines(proc)), proc.stdout)
+
+    def test_committed_index_link_gets_no_ignore_line(self) -> None:
+        """团队把这条软链入库了：由团队自己管，脚本不追加忽略行。已入库的文件 check-ignore 恒为假，不排除它就会每跑一次追加一行。"""
+        self.require_file_symlink()
+        (self.repo / ".memory").mkdir()
+        (self.repo / ".memory" / "MEMORY.md").write_text("# 记忆索引\n\n", encoding="utf-8")
+        (self.repo / "AGENTS.local.md").symlink_to(os.path.join(".memory", "MEMORY.md"))
+        subprocess.run(["git", "add", "AGENTS.local.md"], cwd=self.repo, check=True)
+        self.run_setup()
+        self.run_setup()
+        self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
+
+    def test_existing_agents_local_md_is_kept(self) -> None:
+        """用户自己的 AGENTS.local.md（真实文件）：不覆盖，也不替它加忽略规则；告警点名该文件，其余步骤照做。"""
+        mine = "# 我的本机补充规则\n"
+        (self.repo / "AGENTS.local.md").write_text(mine, encoding="utf-8")
+        proc = self.run_setup()
+        local = self.repo / "AGENTS.local.md"
+        self.assertFalse(local.is_symlink())
+        self.assertEqual(local.read_text(encoding="utf-8"), mine)
+        self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
+        self.assertTrue(any("AGENTS.local.md" in line for line in self.warning_lines(proc)), proc.stdout)
+        self.assertIn(self.WARN_SUMMARY, proc.stdout)
+        self.assertTrue((self.repo / ".codex" / "config.toml").is_file())
+
+    def test_foreign_agents_local_link_is_kept(self) -> None:
+        """AGENTS.local.md 已是指向别处的软链：不重指，告警点名该文件。"""
+        self.require_file_symlink()
+        (self.repo / "notes.md").write_text("# 笔记\n", encoding="utf-8")
+        (self.repo / "AGENTS.local.md").symlink_to("notes.md")
+        proc = self.run_setup()
+        self.assertEqual(self.link_text(self.repo / "AGENTS.local.md"), "notes.md")
+        self.assertTrue(any("AGENTS.local.md" in line for line in self.warning_lines(proc)), proc.stdout)
+        self.assertIn(self.WARN_SUMMARY, proc.stdout)
 
     # ── 第 8 步：worktree 共享钩子 ──
     HOOK_MARK = "# agent-memory-setup post-checkout"

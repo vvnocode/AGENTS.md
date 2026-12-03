@@ -94,11 +94,34 @@ class SharePs1Test(bash_tests.WorktreeShareTest):
         self.assertIn(self.summary(2, 0, 3), proc.stdout)     # 告警：.memory、.claude/skills、.codex 各一条
         self.assertEqual(self.status(wt), "")
 
+    def test_no_symlink_privilege_skips_index_link(self) -> None:
+        """无特权：记忆索引入口重建不了，也不退回复制（副本在索引更新后就过期），告警并提示开开发者模式；
+        worktree 里不出现该文件。.memory 入库、由检出自带，所以唯一的告警来自文件软链这一支。"""
+        self.write(".gitignore", ".worktrees/\nAGENTS.local.md\n")
+        self.write(".memory/MEMORY.md", "# 索引\n")
+        self.commit_all()
+        try:
+            os.symlink(os.path.join(".memory", "MEMORY.md"), self.root / "AGENTS.local.md")
+        except OSError as exc:
+            self.skipTest(f"本机无权建文件软链：{exc}")
+        wt = self.add_worktree("nopriv2")
+        proc = self.run_share(wt, env=self.no_symlink_privilege())
+        self.assertFalse(os.path.lexists(wt / "AGENTS.local.md"))
+        warnings = [line for line in proc.stdout.splitlines() if line.startswith(self.WARN_MARK)]
+        self.assertTrue(any("Developer Mode" in line and "AGENTS.local.md" in line for line in warnings), proc.stdout)
+        self.assertIn(self.summary(0, 0, 1), proc.stdout)
+        self.assertEqual(self.status(wt), "")
+
     # ── Windows 专属 ──
     @unittest.skipUnless(os.name == "nt", "钩子在非 Windows 上分派到 .sh，已由基类覆盖")
     def test_git_worktree_add_triggers_sharing(self) -> None:
         """Windows：setup.ps1 装的钩子由 Git 自带的 sh 执行，按 $OSTYPE 分派到 worktree-share.ps1。"""
         super().test_git_worktree_add_triggers_sharing()
+
+    @unittest.skipUnless(os.name == "nt", "钩子在非 Windows 上分派到 .sh，已由基类覆盖")
+    def test_hook_recreates_index_link_in_new_worktree(self) -> None:
+        """Windows：钩子分派到 worktree-share.ps1，由它重建记忆索引入口（需要建文件软链的特权，没有则跳过）。"""
+        super().test_hook_recreates_index_link_in_new_worktree()
 
     @unittest.skipUnless(os.name == "nt", "目录联接只有 Windows 有")
     def test_existing_junction_is_warned(self) -> None:
