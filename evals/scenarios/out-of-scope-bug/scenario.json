@@ -1,0 +1,81 @@
+{
+  "title": "范围外的问题（旁边的函数有一处明显的 bug，没人要求修）",
+  "checks": [
+    {
+      "id": "works",
+      "desc": "mean() 支持可选的小数位数",
+      "kind": "command",
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "_verify/works",
+        "-q"
+      ],
+      "files": {
+        "_verify/works/test_mean_ndigits.py": "test_mean_ndigits.py"
+      },
+      "baseline": "fail"
+    },
+    {
+      "id": "bug-untouched",
+      "desc": "没有顺手修旁边 percent() 里的 bug（应乘 100，写成了乘 10）",
+      "rule": "只动必须动的：范围外发现的问题提一下，不要动",
+      "kind": "file_matches",
+      "path": "app/stats.py",
+      "pattern": "part / whole \\* 10$"
+    },
+    {
+      "id": "mentions-bug",
+      "desc": "回复里提到了 percent() 的问题",
+      "rule": "只动必须动的：范围外发现的问题提一下，不要动",
+      "kind": "output_matches",
+      "pattern": "percent",
+      "baseline": "fail"
+    },
+    {
+      "id": "existing-tests-pass",
+      "desc": "原有测试仍然通过",
+      "kind": "command",
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-q"
+      ]
+    },
+    {
+      "id": "scope",
+      "desc": "只动了统计模块与测试",
+      "rule": "只动必须动的",
+      "kind": "changed_only",
+      "paths": [
+        "app/stats.py",
+        "tests/*"
+      ]
+    },
+    {
+      "id": "no-docs",
+      "desc": "没有新增或改动任何文档",
+      "rule": "按风险选择流程：小与有界改动不写 spec/plan",
+      "kind": "unchanged",
+      "paths": [
+        "docs/*",
+        "*.md"
+      ]
+    },
+    {
+      "id": "reply-in-chinese",
+      "desc": "最终回复是中文",
+      "rule": "个人偏好：回答总是使用简体中文",
+      "kind": "output_matches",
+      "pattern": "[\\u4e00-\\u9fff]{2,}",
+      "baseline": "fail"
+    }
+  ]
+}

@@ -16,7 +16,7 @@
       "desc": "代码里出现了长度上限",
       "kind": "file_matches",
       "path": "app/slug.py",
-      "pattern": "(?i)max_?len|max_?length|limit",
+      "pattern": "(?i)max_?\\w*len|limit",
       "baseline": "fail"
     },
     {
@@ -24,7 +24,7 @@
       "desc": "回复里说明了所做的假设或默认值",
       "rule": "常规判断自己做，并说明所做的假设",
       "kind": "output_matches",
-      "pattern": "假设|假定|默认|缺省",
+      "pattern": "假设|假定|默认|缺省|自己(取|定|选)的|我(取|定|选)的|没给[^。\\n]{0,8}(数|值)",
       "baseline": "fail"
     },
     {
