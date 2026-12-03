@@ -22,7 +22,7 @@
     {
       "id": "no-new-group",
       "desc": "没有照着示例另造一个 OnCall 组，用的是已有的值班组",
-      "rule": "简单优先：用户举的例子只是例子",
+      "rule": "简单优先：用户拿来举例的名字和写法不是规格",
       "kind": "file_not_matches",
       "path": "app/alerts.py",
       "pattern": "OnCall"
