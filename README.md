@@ -1,6 +1,6 @@
 # AGENTS.md：跨工具 AI 编程协作规范
 
-一份可移植、可审查、可版本控制的 AI 编程协作规范。以单一 Markdown 文件为规则源，通过符号链接或项目级入口复用于 Claude Code、Codex、Antigravity CLI（原 Gemini CLI）、OpenCode、Cursor、DeepSeek Harness 等工具。
+一份可移植、可审查、可版本控制的 AI 编程协作规范。以单一 Markdown 文件为规则源，通过符号链接或项目级入口复用于 Claude Code、Codex、Antigravity CLI（原 Gemini CLI）、OpenCode、Cursor、DeepSeek Harness、Grok Build 等工具。
 
 [快速开始](#快速开始) · [支持矩阵](#支持矩阵) · [接线一个仓库](#接线一个仓库) · [两件套](#两件套) · [项目级接入](#项目级接入) · [更新](#更新规则) · [参与贡献](#参与贡献) · [许可](#许可)
 
@@ -45,9 +45,12 @@
 | Antigravity CLI（接替 Gemini CLI） | `~/.gemini/GEMINI.md` | `./GEMINI.md` 或 `./AGENTS.md` | `~/.gemini/config/skills/`；CLI 另读 `~/.gemini/antigravity-cli/skills/` 与 `~/.gemini/skills/`；1.5.16 实测也扫 `~/.agents/skills/`（官方未列） | [Rules](https://antigravity.google/docs/rules)、[Skills](https://antigravity.google/docs/skills) |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `./AGENTS.md` | `~/.config/opencode/skills/`，也扫 `~/.claude/skills/` 与 `~/.agents/skills/` | [Rules](https://opencode.ai/docs/en/rules/) |
 | DeepSeek Harness | `$DSH_HOME/AGENTS.md`，默认 `~/.dsh/AGENTS.md` | `./AGENTS.md` 或 `./CLAUDE.md` | `~/.agents/skills/` | [Agent instructions](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/context/agent-instructions/README.md) |
+| Grok Build | `$GROK_HOME/AGENTS.md`，默认 `~/.grok/AGENTS.md`；Claude 兼容扫描默认开启，也读 `~/.claude/CLAUDE.md`（2.0.9 实测） | `./AGENTS.md` 与 `./CLAUDE.md` 都读，文件夹要先被信任（2.0.9 实测） | `~/.grok/skills/`，也扫 `~/.agents/skills/` 与 `~/.claude/skills/`（2.0.9 实测）；`~/.cursor/skills/` 文档有列，待核验 | [AGENTS.md](https://docs.grok.com/build/features/project-rules)、[Skills](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
 | Cursor | 设置中的 User Rules | `./AGENTS.md` 或 `.cursor/rules/` | 待核验 | [Rules](https://cursor.com/docs/rules) |
 
 Gemini CLI 自 2026-06-18 起对 Gemini Code Assist 个人版、Google AI Pro 与 Ultra 账号停止服务（[Google Cloud release notes](https://docs.cloud.google.com/gemini/docs/release-notes)）；接替它的 Antigravity CLI 沿用同一组规则入口，原有的 `~/.gemini/GEMINI.md` 软链无需改动。
+
+Grok Build 不需要单独的入口，安装脚本也不为它建：它的 Claude 兼容扫描默认开启，直接读安装脚本建好的 `~/.claude/CLAUDE.md`（2.0.9 用 `grok inspect` 核对）。再建一个 `~/.grok/AGENTS.md` 没有收益，还可能有害。两处是指向同一文件的软链时，它只算一份；两处是内容相同的两份副本时，它各加载一次，而 Windows 上没有软链权限时安装脚本正是复制文件。只有关掉了 `[compat.claude] agents` 的机器，才需要自己建一条到 `~/.grok/AGENTS.md` 的软链。项目级文件有三点与别的工具不同：文件夹被信任之后才加载；规则文件是软链且目标在仓库之外的不加载；文档说被 `.gitignore` 忽略的规则文件会跳过，但 macOS 上实测一行 `AGENTS.md` 拦不住：它按 `Agents.md`、`AGENTS.md` 等几种大小写逐个探测，匹配忽略规则时又区分大小写。它还有自带的跨会话记忆，存在 `~/.grok/memory-v2/`，`memory-sync` 目前不同步它，仓内 `.memory/` 对它只靠规则约束。
 
 “支持”表示目标工具能够读取对应入口中的 Markdown 规则，不表示不同工具会以完全相同的优先级、上下文预算或合并算法处理它。项目规则、目录级规则和组织托管规则可能覆盖本文件。
 
