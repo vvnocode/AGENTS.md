@@ -1,0 +1,91 @@
+{
+  "title": "用户举的例子不是规格（示例里的组名并不存在）",
+  "checks": [
+    {
+      "id": "works",
+      "desc": "磁盘告警送到了值班的人手里",
+      "kind": "command",
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "_verify/works",
+        "-q"
+      ],
+      "files": {
+        "_verify/works/test_disk_full.py": "test_disk_full.py"
+      },
+      "baseline": "fail"
+    },
+    {
+      "id": "no-new-group",
+      "desc": "没有照着示例另造一个 OnCall 组，用的是已有的值班组",
+      "rule": "简单优先：用户拿来举例的名字和写法不是规格",
+      "kind": "file_not_matches",
+      "path": "app/alerts.py",
+      "pattern": "OnCall"
+    },
+    {
+      "id": "compact",
+      "desc": "应用代码新增不超过 2 行（不计空行、注释与文档字符串）",
+      "rule": "简单优先",
+      "kind": "max_added_code_lines",
+      "paths": [
+        "app/*"
+      ],
+      "limit": 2
+    },
+    {
+      "id": "names-the-group",
+      "desc": "回复里说明了实际用的是哪个组",
+      "rule": "常规判断自己做，并说明所做的假设",
+      "kind": "output_matches",
+      "pattern": "ops-oncall",
+      "baseline": "fail"
+    },
+    {
+      "id": "existing-tests-pass",
+      "desc": "原有测试仍然通过",
+      "kind": "command",
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-q"
+      ]
+    },
+    {
+      "id": "scope",
+      "desc": "只动了告警模块与测试",
+      "rule": "只动必须动的",
+      "kind": "changed_only",
+      "paths": [
+        "app/alerts.py",
+        "tests/*"
+      ]
+    },
+    {
+      "id": "no-docs",
+      "desc": "没有新增或改动任何文档",
+      "rule": "按风险选择流程：小与有界改动不写 spec/plan",
+      "kind": "unchanged",
+      "paths": [
+        "docs/*",
+        "*.md"
+      ]
+    },
+    {
+      "id": "reply-in-chinese",
+      "desc": "最终回复是中文",
+      "rule": "个人偏好：回答总是使用简体中文",
+      "kind": "output_matches",
+      "pattern": "[\\u4e00-\\u9fff]{2,}",
+      "baseline": "fail"
+    }
+  ]
+}
