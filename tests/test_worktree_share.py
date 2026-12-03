@@ -13,6 +13,11 @@
 - worktree 里已有真实文件：不覆盖，告警
 - 对根工作区执行：只提示，退出 0，不产生文件
 - 二次执行：全部计「已就位」，无新建
+- dsh 的记忆索引入口（setup 建的 AGENTS.local.md -> .memory/MEMORY.md）：worktree 里按同一文本重建软链、不复制成副本；
+  worktree 里已有同名真实文件时不覆盖、告警；.memory 没有共享进来时不建（不留悬空软链）、告警；.memory 入库时指向
+  worktree 自己的检出；跑过 setup 后由钩子自动重建
+- 别的相对软链不走这条路：目标不在共享范围内的（.env -> envs/dev.env）照旧复制成读得到内容的真实文件；
+  旧脚本留下的副本重跑时仍计「已就位」
 - .worktree-share：追加自定义目录与文件、! 剔除内置项、只在 worktree 分支里新增也生效、前缀含入库文件时展开其下被忽略条目
 - 跑过 setup.sh 后 git worktree add：钩子自动共享
 """
@@ -268,6 +273,112 @@ class WorktreeShareTest(unittest.TestCase):
         proc = self.run_share(wt)
         self.assertIn(self.summary(0, 4, 0), proc.stdout)
 
+    # ── dsh 的记忆索引入口 AGENTS.local.md（只有这一条相对软链按文本重建） ──
+    def make_index_link_fixture(self) -> None:
+        """setup 接线后的形态：.memory 与 AGENTS.local.md 都被忽略，后者是指向 .memory/MEMORY.md 的相对软链。
+        本机建不了文件软链（Windows 未开开发者模式）就跳过。"""
+        self.write(".gitignore", ".worktrees/\n.memory\nAGENTS.local.md\n")
+        self.commit_all()
+        self.write(".memory/MEMORY.md", "# 索引\n")
+        try:
+            os.symlink(os.path.join(".memory", "MEMORY.md"), self.root / "AGENTS.local.md")
+        except OSError as exc:
+            self.skipTest(f"本机无权建文件软链：{exc}")
+
+    def test_index_link_is_recreated_as_link(self) -> None:
+        """根工作区有 setup 建的 AGENTS.local.md -> .memory/MEMORY.md：worktree 里按同一文本重建软链，而不是复制成会过期的副本；
+        它经 worktree 自己的 .memory 链接解析，读到的是根工作区那份索引。二次执行计已就位，不告警。"""
+        self.make_index_link_fixture()
+        wt = self.add_worktree("idx")
+        proc = self.run_share(wt)
+        link = wt / "AGENTS.local.md"
+        self.assertTrue(link.is_symlink(), proc.stdout)
+        self.assertEqual(os.readlink(link).replace("\\", "/"), ".memory/MEMORY.md")
+        self.write(".memory/MEMORY.md", "# 索引\n- 口令 FROTZ\n")      # 根工作区里索引更新
+        self.assertIn("FROTZ", link.read_text(encoding="utf-8"), "worktree 里读到的必须是当前索引")
+        self.assertEqual(self.status(wt), "")
+        self.assertIn(self.summary(2, 0, 0), proc.stdout)               # .memory 与 AGENTS.local.md
+        again = self.run_share(wt)
+        self.assertIn(self.summary(0, 2, 0), again.stdout)
+
+    def test_index_link_does_not_replace_real_file(self) -> None:
+        """worktree 里已有同名真实文件，哪怕内容与索引相同：那是会过期的副本，不算已就位，也不覆盖，告警。"""
+        self.make_index_link_fixture()
+        wt = self.add_worktree("idx2")
+        self.write("AGENTS.local.md", "# 索引\n", cwd=wt)
+        proc = self.run_share(wt)
+        self.assertFalse((wt / "AGENTS.local.md").is_symlink())
+        self.assertTrue(any("AGENTS.local.md" in line for line in proc.stdout.splitlines() if line.startswith(self.WARN_MARK)),
+                        proc.stdout)
+        self.assertIn(self.summary(1, 0, 1), proc.stdout)               # .memory 新建，AGENTS.local.md 告警
+
+    def test_index_link_is_not_created_when_memory_is_not_shared(self) -> None:
+        """.worktree-share 用 !.memory 把记忆剔出了共享：worktree 里读不到索引，这时不建入口——建了也是悬空软链——
+        只留一条点名它的告警。"""
+        self.make_index_link_fixture()
+        self.write(".worktree-share", "!.memory\n")
+        self.commit_all()
+        wt = self.add_worktree("nomem")
+        proc = self.run_share(wt)
+        self.assertFalse(os.path.lexists(wt / "AGENTS.local.md"), "不应留下指向不存在目标的软链")
+        self.assertFalse(os.path.lexists(wt / ".memory"))
+        self.assertTrue(any("AGENTS.local.md" in line for line in proc.stdout.splitlines() if line.startswith(self.WARN_MARK)),
+                        proc.stdout)
+        self.assertIn(self.summary(0, 0, 1), proc.stdout)
+        self.assertEqual(self.status(wt), "")
+
+    def test_index_link_resolves_to_checkout_when_memory_is_tracked(self) -> None:
+        """.memory 入库的仓库：worktree 检出自带一份 .memory，重建的入口指向 worktree 自己那份索引。"""
+        self.write(".gitignore", ".worktrees/\nAGENTS.local.md\n")
+        self.write(".memory/MEMORY.md", "# 索引\n")
+        self.commit_all()
+        try:
+            os.symlink(os.path.join(".memory", "MEMORY.md"), self.root / "AGENTS.local.md")
+        except OSError as exc:
+            self.skipTest(f"本机无权建文件软链：{exc}")
+        wt = self.add_worktree("tracked")
+        proc = self.run_share(wt)
+        link = wt / "AGENTS.local.md"
+        self.assertTrue(link.is_symlink(), proc.stdout)
+        self.assertTrue(os.path.samefile(link, wt / ".memory" / "MEMORY.md"))
+        self.assertEqual(self.status(wt), "")
+        self.assertIn(self.summary(1, 0, 0), proc.stdout)
+
+    # ── 别的相对软链照旧按文件复制 ──
+    def test_other_relative_file_link_is_still_copied(self) -> None:
+        """根工作区的 .env 是指向 envs/dev.env 的相对软链，envs/ 不在共享清单里：worktree 里得到的是读得到内容的真实文件，
+        不是目标不存在的悬空软链。按文本重建只属于记忆索引入口那一条。"""
+        self.write(".gitignore", ".worktrees/\n.env\nenvs/\n")
+        self.commit_all()
+        self.write("envs/dev.env", "DEMO_FLAG=1\n")
+        try:
+            os.symlink(os.path.join("envs", "dev.env"), self.root / ".env")
+        except OSError as exc:
+            self.skipTest(f"本机无权建文件软链：{exc}")
+        wt = self.add_worktree("env")
+        proc = self.run_share(wt)
+        env_file = wt / ".env"
+        self.assertFalse(env_file.is_symlink(), proc.stdout)
+        self.assertEqual(env_file.read_text(encoding="utf-8"), "DEMO_FLAG=1\n")
+        self.assertIn(self.COPIED, proc.stdout)
+        self.assertIn(self.summary(1, 0, 0), proc.stdout)
+
+    def test_copy_of_relative_link_left_by_older_script_counts_as_kept(self) -> None:
+        """旧脚本把相对软链复制成了真实文件：升级后重跑，这些副本仍计「已就位」，不多出告警。"""
+        self.write(".gitignore", ".worktrees/\n.env\n.env.*\n")
+        self.commit_all()
+        self.write(".env.shared", "SHARED=1\n")
+        try:
+            os.symlink(".env.shared", self.root / ".env.local")
+        except OSError as exc:
+            self.skipTest(f"本机无权建文件软链：{exc}")
+        wt = self.add_worktree("old")
+        self.write(".env.shared", "SHARED=1\n", cwd=wt)       # 旧脚本留下的两份副本
+        self.write(".env.local", "SHARED=1\n", cwd=wt)
+        proc = self.run_share(wt)
+        self.assertFalse((wt / ".env.local").is_symlink())
+        self.assertIn(self.summary(0, 2, 0), proc.stdout)
+
     # ── .worktree-share 配置 ──
     def test_conf_adds_custom_dir_and_file(self) -> None:
         """配置追加被忽略的目录 cache 与文件 local.toml：目录软链、文件副本。"""
@@ -362,6 +473,23 @@ class WorktreeShareTest(unittest.TestCase):
         self.assertEqual((wt / ".codex" / "config.toml").read_text(encoding="utf-8"),
                          (self.root / ".codex" / "config.toml").read_text(encoding="utf-8"))
         self.assertFalse((wt / ".claude" / "settings.local.json").exists())
+        self.assertEqual(self.status(wt), "")
+
+    def test_hook_recreates_index_link_in_new_worktree(self) -> None:
+        """跑 setup 后 git worktree add：钩子在新 worktree 里重建 AGENTS.local.md 软链，dsh 在那里起会话同样带上记忆索引。"""
+        self.write(".gitignore", ".worktrees/\n.memory\n")
+        self.commit_all()
+        try:
+            os.symlink("x", self.root / "probe.lnk")
+        except OSError as exc:      # Windows 无符号链接特权
+            self.skipTest(f"本机无权建文件软链：{exc}")
+        os.unlink(self.root / "probe.lnk")
+        self.run_setup_on_root()
+        self.commit_all()                            # setup 往 .gitignore 追加的行入库；.memory 与 AGENTS.local.md 被忽略
+        wt = self.add_worktree("hookidx")
+        link = wt / "AGENTS.local.md"
+        self.assertTrue(link.is_symlink(), "钩子应在 worktree 里重建记忆索引入口")
+        self.assertTrue(os.path.samefile(link, self.root / ".memory" / "MEMORY.md"))
         self.assertEqual(self.status(wt), "")
 
 

@@ -58,6 +58,7 @@ param(
         AgentsSkeleton = 'IyBBR0VOVFMubWQKCumhueebruaMh+S7pOato+acrO+8m2BDTEFVREUubWRgIOWPquWQq+S4gOihjCBgQEFHRU5UUy5tZGAg5byV55So5pys5paH5Lu277yM5Lik6ICF5rC46L+c5ZCM5LiA5Lu944CCCg=='
         MemoryIndex    = 'IyDorrDlv4bntKLlvJUKCg=='
         GitignoreBlock = 'IyBDbGF1ZGUg5pys5py66YWN572u77yM5ZCr57ud5a+56Lev5b6E77yM5LiN5YWl5bqT77yIYWdlbnQtbWVtb3J5LXNldHVw77yJCi5jbGF1ZGUvc2V0dGluZ3MubG9jYWwuanNvbgo='
+        IndexLinkIgnore = 'IyBkc2gg55qE6K6w5b+G57Si5byV5YWl5Y+j77ya5oyH5ZCRIC5tZW1vcnkvTUVNT1JZLm1kIOeahOacrOacuui9r+mTvu+8jOS4jeWFpeW6k++8iGFnZW50LW1lbW9yeS1zZXR1cO+8iQpBR0VOVFMubG9jYWwubWQK'
         CodexNote      = 'IyDmnKzpobnnm67nmoTorrDlv4bnu5/kuIDlrZjmlL7lnKjku5PlupPlhoUgLm1lbW9yeS/vvIhhZ2VudC1tZW1vcnktc2V0dXDvvInjgIIKIyBDb2RleCDoh6rluKborrDlv4bnhafluLjlvIDlkK/vvJvlsZ7kuo7mnKzku5PlupPnmoTpg6jliIbnlLEgbWVtb3J5LXN5bmMg5ZCM5q2l5Li6IC5tZW1vcnkvY29kZXgtKi5tZO+8jOS4jeWcqOi/memHjOWFs+mXreOAggo='
         RuleSection    = 'CiMjIOmhueebruiusOW/hu+8iOaJgOaciSBBZ2VudCDlhbHnlKjvvIkKCuacrOmhueebrueahOi3qOS8muivneiusOW/huS4gOW+i+WtmOWcqOS7k+WGhSBgLm1lbW9yeS9g77yM6ZqP5Luj56CB5o+Q5Lqk77yb5LiN5L2/55So5ZCE5bel5YW36Ieq5bim55qE5LuT5aSW6K6w5b+G44CCCgotIOS8muivneW8gOWni+WFiOivuyBgLm1lbW9yeS9NRU1PUlkubWRgIOe0ouW8le+8jOWRveS4reWGjeivu+WvueW6lOadoeebru+8m+e0ouW8leavj+adoeS4gOihjO+8mmAtIFvmoIfpophdKOaWh+S7ti5tZCkg4oCUIOaRmOimgWDjgIIKLSDlj6rorrDmjaLkuKrkvJror53ku43mnInnlKjjgIHkuJTku6PnoIHkuI4gR2l0IOWOhuWPsuivu+S4jeWHuuadpeeahOS6i++8mueUqOaIt+WBj+WlveOAgee6oOato+i/h+eahOWBmuazleOAgeWklumDqOi1hOa6kOaMh+mSiOOAgemdnuaYvueEtue6puadn+OAguS4jeiusOS7o+eggee7k+aehOOAgeW3suS/rueahCBidWfjgIHmnKzmrKHkvJror53nmoTkuLTml7bnu5PorrrjgIIKLSDkuIDmnaHorrDlv4bkuIDkuKogYC5tZGDvvJpmcm9udG1hdHRlciDlkKsgYG5hbWVg77yI55+t5qiq57q/IHNsdWfvvInjgIFgZGVzY3JpcHRpb25g77yI5LiA5Y+l6K+d77yM5L6b5Yik5pat55u45YWz5oCn77yJ44CBYG1ldGFkYXRhLnR5cGVg77yIYHVzZXJgIHwgYGZlZWRiYWNrYCB8IGBwcm9qZWN0YCB8IGByZWZlcmVuY2Vg77yJ77yb5q2j5paH5LiA5Liq5LqL5a6e77yMYGZlZWRiYWNrYCAvIGBwcm9qZWN0YCDnsbvpmYQgKipXaHkqKiDkuI4gKipIb3cgdG8gYXBwbHkqKuOAggotIOWGmeWFpeWJjeWFiOafpeW3suacieadoeebru+8muW3suimhuebluWwseabtOaWsO+8jOS4jeaWsOW7uumHjeWkje+8m+WPkeeOsOmUmeivr+eahOiusOW/huebtOaOpeWIoOmZpOOAggo='
     }
@@ -230,7 +231,61 @@ cannot settle (AGENTS.md and CLAUDE.md both plain files with different content) 
             Write-File $tomlPath (Get-Text $B64.CodexNote); Ok "wrote $tomlPath (Codex memory not switched off)"
         }
 
-        # -- 6) Memory rules inside AGENTS.md (only with -WithRule): without a global rule set this is the only lever for
+        # -- 6) dsh: the memory index enters the context at session start, together with the rules --
+        #    Claude Code loads the index by itself; every other tool only has the rule "read .memory/MEMORY.md first". dsh
+        #    injects rule files as a "use as guidance when applicable" user message placed after the first user message: in
+        #    30 days of local sessions (checked 2026-12) none of the 16 applicable ones read the index in its first turn.
+        #    dsh loads AGENTS.local.md from the project root down to the working directory as a local overlay and follows
+        #    symlinks (verified on 0.2.2-rc.5; the Claude Code and Grok Build docs say they do not read that name, and the
+        #    Codex, opencode and Antigravity CLI binaries do not contain it). A relative symlink to the index therefore puts
+        #    the index into dsh's context before the first request. A link, not a copy: a copy goes stale as soon as the
+        #    index changes. A relative target: it survives moving the repo, and recreated with the same text inside a
+        #    worktree it points at that worktree's .memory.
+        #    Two roads not taken: dsh's hook bridge plugin is not part of the default install, needs a change to the user's
+        #    global profile, and by its own README runs SessionStart hooks detached, so their context may miss the first
+        #    request; candidate file names must not contain a path separator, so .memory/MEMORY.md cannot be configured.
+        #    An existing AGENTS.local.md (a real file, or a link to somewhere else) belongs to the user: warn, do not touch.
+        #    A file symlink needs Developer Mode or an elevated shell on Windows; without it nothing is created (no copy).
+        #    WORKTREE_SHARE_NO_SYMLINK=1 simulates the missing privilege (used by the tests, same switch as worktree-share.ps1).
+        #    Budget: dsh gives each instruction chain 65536 bytes (its default) and drops the broadest file first when that is
+        #    exceeded -- the repo-root AGENTS.md -- leaving only a "Workspace instruction budget" line in the session
+        #    (verified on 0.2.2-rc.5). When the rule files plus the index are already over it, the link is not created:
+        #    trading the project rules for the index is a bad deal. A link that exists while the index outgrew the budget
+        #    later is reported on rerun.
+        $IndexLink = 'AGENTS.local.md'
+        $ChainBudget = 65536
+        $chainBytes = 0
+        foreach ($f in @('AGENTS.md', 'CLAUDE.md', '.memory/MEMORY.md')) {
+            if (Test-Path -LiteralPath $f -PathType Leaf) { $chainBytes += [IO.File]::ReadAllBytes((Get-RepoFile $f)).Length }
+        }
+        $overBudget = "AGENTS.md, CLAUDE.md and .memory/MEMORY.md add up to $chainBytes bytes, above dsh's default budget of $ChainBudget bytes per instruction chain: dsh drops the repo-root AGENTS.md entirely. Trim the index (one line per entry) or the rule files, then rerun"
+        $indexItem = Get-Item -LiteralPath $IndexLink -Force -ErrorAction SilentlyContinue
+        $indexLinked = $false
+        if ($indexItem -and $indexItem.LinkType -and (([string](@($indexItem.Target)[0])).Replace('\', '/') -eq '.memory/MEMORY.md')) {
+            if ($chainBytes -gt $ChainBudget) { Warn "$IndexLink already points to .memory/MEMORY.md, but $overBudget" } else { Ok "$IndexLink already points to .memory/MEMORY.md" }
+            $indexLinked = $true
+        } elseif ($indexItem) {
+            Warn "$IndexLink exists and is not a link to .memory/MEMORY.md, left unchanged: dsh sessions will not start with the memory index. dsh only reads this file name; to enable it move its content elsewhere, delete it and rerun"
+        } elseif ($chainBytes -gt $ChainBudget) {
+            Warn "$IndexLink not created: $overBudget"
+        } else {
+            if ($env:WORKTREE_SHARE_NO_SYMLINK -ne '1') {
+                # native separator in the link text; the current location is the repo root, so the relative target resolves
+                try { New-Item -ItemType SymbolicLink -Path $IndexLink -Value (Join-Path '.memory' 'MEMORY.md') -ErrorAction Stop | Out-Null; $indexLinked = $true } catch { }
+            }
+            if ($indexLinked) { Ok "created $IndexLink -> .memory/MEMORY.md (dsh loads the memory index with the rules at session start)" }
+            else { Warn "$IndexLink not created: a file symbolic link needs Developer Mode (Settings > For developers) or an elevated shell; enable one and rerun. No copy is made instead: it would go stale as soon as the index changes. Until then dsh sessions do not start with the memory index" }
+        }
+        # The link is machine-local and stays out of the repo. Already ignored (for example by a *.local.md rule): leave
+        # .gitignore alone; tracked: the team manages it, leave it alone too (check-ignore is always false for tracked files)
+        if ($indexLinked -and -not (Invoke-Git ls-files -- $IndexLink) -and -not (Invoke-Git check-ignore -- $IndexLink)) {
+            $gi = if (Test-Path $giPath -PathType Leaf) { Read-File $giPath } else { '' }
+            if ($gi -and -not $gi.EndsWith("`n")) { $gi += "`n" }
+            Write-File $giPath ($gi + (Get-Text $B64.IndexLinkIgnore))
+            Ok "appended $IndexLink to .gitignore"
+        }
+
+        # -- 7) Memory rules inside AGENTS.md (only with -WithRule): without a global rule set this is the only lever for
         #    Codex / dsh / opencode, whose read/write behaviour comes solely from rule files --
         $agentsNow = Get-Item -LiteralPath 'AGENTS.md' -Force -ErrorAction SilentlyContinue
         if (-not $WithRule) {
@@ -242,7 +297,7 @@ cannot settle (AGENTS.md and CLAUDE.md both plain files with different content) 
             Write-File 'AGENTS.md' ($a + (Get-Text $B64.RuleSection))
             Ok 'appended the project-memory section to AGENTS.md'
         }
-        # -- 7) worktree sharing hook: after git worktree add, share the main worktree's machine-local assets into the new one --
+        # -- 8) worktree sharing hook: after git worktree add, share the main worktree's machine-local assets into the new one --
         #    git worktree add checks out tracked files only; CLAUDE.md / AGENTS.md in team repos, .codex/config.toml, project
         #    skills and an untracked .memory are all missing there. The hook lives in the repository's shared hooks directory,
         #    so every way of creating a worktree (git, Claude --worktree, superpowers) triggers it. The template is
@@ -306,7 +361,7 @@ cannot settle (AGENTS.md and CLAUDE.md both plain files with different content) 
         Pop-Location
     }
 
-    # -- 8) Two things left for a human --
+    # -- 9) Two things left for a human --
     Write-Host ''
     Write-Host '-- Codex trust (only if you use Codex; an untrusted project silently ignores .codex/) --'
     Write-Host 'append this to ~/.codex/config.toml:'

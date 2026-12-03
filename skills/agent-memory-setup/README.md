@@ -29,6 +29,8 @@ curl -fsSL https://raw.githubusercontent.com/vvnocode/AGENTS.md/main/skills/agen
 
 Windows：`pwsh -File "$env:USERPROFILE\.agents\skills\agent-memory-setup\memory-sync.ps1" [仓库路径]`。之后由全局安装写下的 Claude 与 Codex `SessionStart` 钩子自动触发（Codex 侧要先在 `/hooks` 里信任该钩子，`codex exec "ok"` 打印 `hook: SessionStart` 即生效）；机制与不做的事见 [SKILL.md](SKILL.md)「工具记忆同步」。
 
+dsh 实测不会照规则在会话开头去读记忆索引，setup 因此另建一条被忽略的相对软链 `AGENTS.local.md -> .memory/MEMORY.md`：dsh 把它当本地规则一并加载，索引在第一次请求之前就进了上下文。2026-12 之前接线的仓库重跑一次 setup 补上；限制与核对方法见 [SKILL.md](SKILL.md)「dsh 会话开头的记忆索引」。
+
 已用根目录 `install.sh` 装好本 skill 的机器，也可直接运行本地副本：
 
 ```bash
@@ -59,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.agents\skills\agent-
 
 ## worktree 共享
 
-setup 装的 `post-checkout` 钩子让之后建的每个 worktree 自动带上根工作区被忽略的本机资产（规则文件、`.memory`、`.claude` / `.codex` / `.agents` / `.gemini` / `.opencode` / `.cursor` 整目录或其下被忽略的项、`.mcp.json`、`opencode.json`、`.env` 与 `.env.*`）。接线前建的 worktree 手动跑一次：
+setup 装的 `post-checkout` 钩子让之后建的每个 worktree 自动带上根工作区被忽略的本机资产（规则文件、dsh 的记忆索引入口 `AGENTS.local.md`、`.memory`、`.claude` / `.codex` / `.agents` / `.gemini` / `.opencode` / `.cursor` 整目录或其下被忽略的项、`.mcp.json`、`opencode.json`、`.env` 与 `.env.*`）。接线前建的 worktree 手动跑一次：
 
 ```bash
 ~/.agents/skills/agent-memory-setup/worktree-share.sh link /path/to/worktree

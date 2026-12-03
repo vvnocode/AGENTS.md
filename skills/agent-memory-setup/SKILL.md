@@ -7,7 +7,7 @@ description: Use when a repo is worked on by more than one coding agent (Claude 
 
 ## 核心
 
-一份指令、一份仓库内记忆，每个工具都指向它。做法是四件事：`AGENTS.md` 当正本、`CLAUDE.md` 只放一行 `@AGENTS.md` 引用；记忆放仓内 `.memory/` 随代码提交；能改记忆目录的工具用配置指过来，不能改的让它照常写、再由 `memory-sync` 按 cwd 把属于本仓的部分同步回来；再把记忆读写规则写进 `AGENTS.md`。**各工具强度不对等**：Claude 可以用配置硬指定记忆目录；Codex 的记忆目录写死在 `$CODEX_HOME/memories`，照常开启，属于本仓的部分同步为 `.memory/` 下的普通条目（见「工具记忆同步」），它自己往 `.memory/` 写则靠指令约束；dsh 与 opencode 没有自带的跨会话记忆，Antigravity CLI 也未观察到，全靠指令。
+一份指令、一份仓库内记忆，每个工具都指向它。做法是四件事：`AGENTS.md` 当正本、`CLAUDE.md` 只放一行 `@AGENTS.md` 引用；记忆放仓内 `.memory/` 随代码提交；能改记忆目录的工具用配置指过来，不能改的让它照常写、再由 `memory-sync` 按 cwd 把属于本仓的部分同步回来；再把记忆读写规则写进 `AGENTS.md`。**各工具强度不对等**：Claude 可以用配置硬指定记忆目录；Codex 的记忆目录写死在 `$CODEX_HOME/memories`，照常开启，属于本仓的部分同步为 `.memory/` 下的普通条目（见「工具记忆同步」），它自己往 `.memory/` 写则靠指令约束；dsh 与 opencode 没有自带的跨会话记忆，Antigravity CLI 也未观察到，全靠指令。其中 dsh 实测不会照指令在会话开头去读索引，setup 另建一条软链让索引随规则一起载入（见「dsh 会话开头的记忆索引」）。
 
 搭建本身由 `setup.sh` / `setup.ps1` 一次做完，脚本写下什么、为什么那样写见脚本各步骤的注释；它顺带装一个 post-checkout 钩子，让之后建的每个 worktree 与根工作区效果一致（见「worktree 里效果不变」）。本 skill 的主体是脚本之后的部分：怎么验证各工具真的生效、生效不了通常卡在哪。
 
@@ -15,8 +15,9 @@ description: Use when a repo is worked on by more than one coding agent (Claude 
 
 | | Claude Code | Codex | Antigravity CLI | dsh | opencode |
 |---|---|---|---|---|---|
-| 读项目指令 | 有 `CLAUDE.md` 时只读它；v2.1.277 起仓库及上级目录没有 `CLAUDE.md` / `CLAUDE.local.md` 时才直接读 `AGENTS.md` | 只读 `AGENTS.md` | `AGENTS.md` 或 `GEMINI.md`，从工作目录到仓根逐级累加；不读 `CLAUDE.md` | `AGENTS.md`（也认 `CLAUDE.md`） | 只读 `AGENTS.md` |
+| 读项目指令 | 有 `CLAUDE.md` 时只读它；v2.1.277 起仓库及上级目录没有 `CLAUDE.md` / `CLAUDE.local.md` 时才直接读 `AGENTS.md` | 只读 `AGENTS.md` | `AGENTS.md` 或 `GEMINI.md`，从工作目录到仓根逐级累加；不读 `CLAUDE.md` | `AGENTS.md` 与 `CLAUDE.md` 都加载（内容相同只留一份），另加载本地 overlay `AGENTS.local.md`、`CLAUDE.local.md`；从项目根到工作目录逐级累加 | 只读 `AGENTS.md` |
 | 自带跨会话记忆 | 有；目录可改：`autoMemoryDirectory` | 有；目录**不可改**，固定 `$CODEX_HOME/memories`，由 `memory-sync` 按 cwd 同步为仓内 `.memory/` 普通条目 | 未观察到（1.5.16） | 无 | 无 |
+| 会话开头的记忆索引 | 自动载入 | 靠规则里的「先读索引」 | 靠规则 | setup 建的 `AGENTS.local.md` 软链，随规则载入（0.2.2-rc.5 实测） | 靠规则 |
 | 记忆读写规则来源 | 自身系统提示 + `AGENTS.md` | 仅 `AGENTS.md` | 仅 `AGENTS.md` | 仅 `AGENTS.md` | 仅 `AGENTS.md` |
 | 用户级指令 | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/GEMINI.md` | `$DSH_HOME/AGENTS.md`（默认 `~/.dsh/`） | `~/.config/opencode/AGENTS.md` |
 | 项目级配置 | `.claude/settings.local.json` | `.codex/config.toml`（**需项目被信任**） | 无需 | 无 | 无需 |
@@ -45,6 +46,11 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.agents\skills\agent-
 - Claude：在仓库目录开会话，问「不用工具，复述项目指令里关于记忆写入位置的那条」；答不出就是 `CLAUDE.md` 没加载。
 - Codex：`./codex-effective-config.py <仓库绝对路径>`（Windows：`python codex-effective-config.py <路径>`）。它走 app-server 的 `config/read` 按 cwd 解析项目层，并抓 stderr 里的未信任警告。结论行三选一：`√` 项目层已加载、`×` 该目录未被信任所以项目级 `.codex/` 整体没加载、`·` 该目录压根没有项目级 `.codex/config.toml`（打印的是全局层的值）。`memories` 的取值只作参考，别拿「三项是否为 false」当判据（Codex 自带记忆现在照常开启）。**不要用 `codex doctor`**，它只报全局值。
 - dsh / opencode：开会话问同一问题，它们读 `AGENTS.md`。
+- dsh 的记忆索引：在仓库目录开一个会话、发一句话，再回读最新的会话记录，输出大于 0 即索引已随规则载入，0 即没有（记录是多帧 zstd，要用命令行的 `zstd` 解）：
+
+  ```bash
+  zstd -dc "$(ls -t ~/.dsh/sessions/*/*/session*.jsonl.zstd | head -1)" | grep -c 'Instructions from: AGENTS.local.md'
+  ```
 - Antigravity CLI：同样开会话问。要看它实际注入了什么，读会话库 `~/.gemini/antigravity-cli/conversations/<会话 id>.db`（SQLite），系统提示原文在 `gen_metadata.data` 里；交互界面的 `/skills` 也按来源列出 skill。规则全文是否完整要按字节截出 `<RULE[...]>` 块体与源文件比对，`strings` 会丢中文。
 
   ```bash
@@ -75,10 +81,25 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.agents\skills\agent-
 | 仓库设了 `core.hooksPath` 或已有别人的 `post-checkout` | setup 不覆盖，钩子没装，新 worktree 不共享 | 按 setup 输出的接入指引，在那份钩子的 flag=1 分支末尾追加一行调用 `worktree-share.sh` |
 | `.git/hooks/post-checkout` 是悬空软链（如旧版 llm-wiki bootstrap 链到后来被删除的 `scripts/hooks/post-checkout`） | setup 只告警、不写入，钩子没装；照常写入会跟随软链，在工作区建出未跟踪的钩子文件 | 确认该软链无用后删除，再重跑 setup |
 | 团队仓里接线文件未入库也未忽略（`git status` 里是 `??`） | 脚本视为待提交、不共享，只告警 | 要么提交，要么写进仓库本地的 `.git/info/exclude`（不碰团队 `.gitignore`）再建 worktree |
-| Windows 没开开发者模式、也不是管理员 | 建不了目录符号链接：`.memory`、skills 目录不共享，脚本逐项告警；`.claude` 等工具配置目录退回到只复制其下的文件（如 `.codex/config.toml`），子目录仍不共享 | 设置 → 开发者选项 → 开发者模式，或提权后重跑共享脚本。不要手工建目录联接顶上：git 2.37.3 实测 `git worktree remove` 会穿过联接删掉根工作区的内容；符号链接则安全（`git worktree remove`、`rm -rf`、`rmdir /s` 都只删链接） |
+| Windows 没开开发者模式、也不是管理员 | 建不了目录符号链接：`.memory`、skills 目录不共享，脚本逐项告警；`.claude` 等工具配置目录退回到只复制其下的文件（如 `.codex/config.toml`），子目录仍不共享。`AGENTS.local.md` 是文件符号链接，同样建不出来，setup 与共享脚本都只告警、不退回复制 | 设置 → 开发者选项 → 开发者模式，或提权后重跑 setup 与共享脚本。不要手工建目录联接顶上：git 2.37.3 实测 `git worktree remove` 会穿过联接删掉根工作区的内容；符号链接则安全（`git worktree remove`、`rm -rf`、`rmdir /s` 都只删链接） |
+| 仓根已有自己的 `AGENTS.local.md` | setup 不覆盖、只告警，dsh 会话开头不带记忆索引 | dsh 只认这个文件名：把原内容并到 `AGENTS.md` 或别处，删掉后重跑 setup。不要改用 `CLAUDE.local.md`，Claude Code 也读它，索引会进它的上下文两遍 |
+| 仓根 `AGENTS.md`、`CLAUDE.md` 与记忆索引合计超过 65,536 字节 | dsh 每条指令链有字节预算，超出时先丢最宽泛的文件，即仓根 `AGENTS.md`，只在给模型的规则消息里留一行 `Workspace instruction budget 65536 bytes: omitted AGENTS.md`（0.2.2-rc.5 实测） | setup 在超预算时不建软链；建好之后才长过预算的要自己留意：`cat AGENTS.md CLAUDE.md .memory/MEMORY.md \| wc -c`，索引保持一行一条，超了就精简后重跑 setup |
+| 2026-12 之前接线的仓库 | 没有 `AGENTS.local.md` 这条软链，dsh 会话开头仍然不带记忆索引 | 重跑一次 setup（幂等，只补缺）；已有的 worktree 再跑一次 `worktree-share.sh link <worktree路径>` |
 | 规则只写在 Claude 那侧 | Codex / Antigravity CLI / dsh / opencode 不知道 `.memory/` 存在，各写各的或不写 | 不能省：全局规则或 `--with-rule` 二选一 |
 | 规则文件超过 24,000 字节 | Antigravity CLI 按行截断单个规则文件，丢的是文件末尾；终端**不提示**，只在系统提示里留 `<truncated N bytes>`、在 `~/.gemini/antigravity-cli/cli.log` 记一行 `Rule file … truncated` 告警。全局与常驻规则合计超过 2 万 token 时，最大的文件降级为一行路径指针 | 控制规则正本体积；改大后 `grep truncated ~/.gemini/antigravity-cli/cli.log`，或按「验证」里的会话库方法比对注入全文 |
 | 全局规则只挂了部分工具 | 漏挂的工具（常见是 opencode 的 `~/.config/opencode/AGENTS.md`）永远读不到规则 | 按上表「用户级指令」五处逐一核对软链 |
+
+## dsh 会话开头的记忆索引
+
+规则里那句「会话开始先读 `.memory/MEMORY.md`」在 dsh 里没有被照做：2026-12 核对本机近 30 天的会话，工作目录带记忆索引且有用户轮次的 16 个会话，没有一个在第一轮读了它。规则是加载了的，会话的工作目录也就是项目根。dsh 把规则文件放进一条用户消息，排在首条用户消息之后，包装语是「适用时作为参考」；模型拿到任务就直接去搜仓库。这几个因素里哪一个起决定作用没有做对照，所以没有去改规则的措辞，而是让索引自己进上下文。
+
+setup 第 6 步在仓根建一条相对软链 `AGENTS.local.md -> .memory/MEMORY.md`，并让它被 git 忽略。dsh 默认把项目根到工作目录各级的 `AGENTS.local.md` 当本地 overlay 随规则一起加载，并跟随软链，索引于是出现在基线规则消息里，早于第一次模型请求。别的工具不受影响：Claude Code 与 Grok Build 的文档写明不读这个文件名，Codex、opencode、Antigravity CLI 的可执行文件里没有这个文件名。
+
+- **为什么是软链**：副本在索引更新后就过期。目标写成相对路径，仓库换路径后仍有效，在 worktree 里按同一文本重建就指向那里的 `.memory`。Windows 建文件软链需要开发者模式或管理员权限，没有时不建、只告警，不退回复制。
+- **没走的两条路**：dsh 的钩子桥接插件 `@deepseek-ai/dsh-hooks-claude-code` 不随默认安装分发，要装进用户的全局 profile，配置是进程级的、不按项目发现，而且按它自己的说明，`SessionStart` 钩子脱离运行，给出的上下文可能赶不上第一次请求。加载候选的文件名不允许带路径分隔符，没法把 `.memory/MEMORY.md` 直接配成候选。
+- **预算**：dsh 给每条指令链 65,536 字节（默认值），超出时先丢最宽泛的文件，也就是仓根 `AGENTS.md`。三个文件合计超过这个数时 setup 不建软链；建好之后索引才长过预算的，重跑 setup 时告警，见陷阱表。
+- **重复载入**：会话从根工作区读写到某个 worktree 目录下的文件时，dsh 会把那里的规则文件连同索引再载入一次。
+- **实测范围**：dsh 0.2.2-rc.5，macOS，经 ACP 起的会话；本机 web 与桌面端的会话记录里候选文件名的配置与它相同。Windows 上的两个 `.ps1` 只在 macOS 的 pwsh 上跑过契约测试。升级 dsh 后按「验证」里的命令复查。
 
 ## 工具记忆同步
 
@@ -96,10 +117,10 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.agents\skills\agent-
 
 ## worktree 里效果不变
 
-`git worktree add` 只检出入库文件。接线写下的本机文件（团队仓里不入库的 `CLAUDE.md` / `AGENTS.md`、`.codex/config.toml`、项目级 skills、未入库的 `.memory`）在新 worktree 里全部缺失，会话就在裸仓里跑。setup 第 7 步往仓库共用的 hooks 目录装 `post-checkout` 钩子，任何方式建的 worktree（`git worktree add`、Claude Code 的 `--worktree` / `EnterWorktree`、superpowers，仓内或仓外）都触发，由 `worktree-share.sh`（Windows：钩子按 `$OSTYPE` 分派到 `worktree-share.ps1`）把根工作区的本机资产共享进去。
+`git worktree add` 只检出入库文件。接线写下的本机文件（团队仓里不入库的 `CLAUDE.md` / `AGENTS.md`、`.codex/config.toml`、项目级 skills、未入库的 `.memory`）在新 worktree 里全部缺失，会话就在裸仓里跑。setup 第 8 步往仓库共用的 hooks 目录装 `post-checkout` 钩子，任何方式建的 worktree（`git worktree add`、Claude Code 的 `--worktree` / `EnterWorktree`、superpowers，仓内或仓外）都触发，由 `worktree-share.sh`（Windows：钩子按 `$OSTYPE` 分派到 `worktree-share.ps1`）把根工作区的本机资产共享进去。
 
 - **共享什么**：内置清单 `CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、`.mcp.json`、`opencode.json`、`.env`、`.env.*`、`.memory`，以及六个工具配置目录 `.claude`、`.codex`、`.agents`、`.gemini`、`.opencode`、`.cursor`。工具目录按整目录列入：整目录被忽略就整目录软链（commands、hooks、skills、agents、settings 一并可见，不必逐项枚举）；目录含入库文件（如 `.claude/skills` 入库）或目录本身未被忽略（只有其下某些项被忽略）时，展开为其下被忽略的条目逐条共享。通配项在根工作区展开后逐项处理。只共享「根工作区有、未入库、已被忽略」的项；已入库的检出自带，未忽略的视为待提交只告警。
-- **怎么共享**：文件复制，目录软链（`.memory` 必须只有一份，skills 只读）。Windows 目录只用符号链接（需开发者模式或管理员权限），建不出来时六个工具配置目录退回到只复制其下的文件、子目录不共享，其余目录整项不共享，均告警；不退回目录联接，见下表。
+- **怎么共享**：文件复制，目录软链（`.memory` 必须只有一份，skills 只读）。清单之外另有一项单独处理：setup 建的记忆索引入口 `AGENTS.local.md -> .memory/MEMORY.md`，worktree 里读得到 `.memory/MEMORY.md` 时按同一文本重建成软链，读不到（如 `.worktree-share` 里写了 `!.memory`）就不建并告警；它不复制，因为索引的副本一更新就过期。只认这一条：别的相对软链目标未必在 worktree 里，仍按文件复制。Windows 目录只用符号链接（需开发者模式或管理员权限），建不出来时六个工具配置目录退回到只复制其下的文件、子目录不共享，其余目录整项不共享，均告警；不退回目录联接，见下表。
 - **展开时跳过** `.claude/settings.local.json` 与 `.claude/worktrees`：前者 Claude Code v2.1.211 起在 worktree 里直接读主工作区那份，`autoMemoryDirectory` 与已授权限自动跟过来，复制出去反而会分叉；后者是 Claude 自建 worktree 的容器。`.claude` 整目录软链时两者随目录可见，是同一份文件，不分叉。Codex 没有这种回读，所以 `.codex/config.toml` 必须共享；Codex 的项目信任按主仓库判定，worktree 不用另登记。
 - **自定义**：仓根放 `.worktree-share`，一行一项，`#` 注释，`!` 前缀剔除内置项（如 `!.env`），可带通配。目录本身含入库文件（如 `repos/.gitkeep` 入库、其下克隆被忽略）时展开为其下被忽略的条目逐条共享。
 - **尾斜杠规则**：`.gitignore` 里 `.memory/` 这类带尾斜杠的规则只匹配真实目录、不匹配软链。脚本共享后复核，未被忽略就往仓库共用的 `.git/info/exclude` 补一行不带尾斜杠的路径，不碰团队 `.gitignore`。

@@ -176,7 +176,46 @@ PY
     fi
 fi
 
-# ── 6) AGENTS.md 写死记忆规则（仅 --with-rule）：没有全局规则时，这是 Codex / dsh / opencode 侧唯一的约束手段 ──
+# ── 6) dsh：记忆索引随规则一起进会话开头的上下文 ──
+# Claude Code 开局自动载入索引，别的工具只有规则里那句「会话开始先读 .memory/MEMORY.md」。dsh 把规则当作「适用时参考」的
+# 用户消息、排在首条用户消息之后注入：2026-12 核对本机近 30 天的会话，16 个适用会话没有一个在第一轮读了索引。
+# dsh 默认把项目根到工作目录各级的 AGENTS.local.md 当本地 overlay 一并加载，并跟随软链（0.2.2-rc.5 实测；Claude Code 与
+# Grok Build 的文档写明不读这个文件名，Codex、opencode、Antigravity CLI 的可执行文件里没有这个文件名）。把它做成指向索引的
+# 相对软链，索引就在第一次请求之前进了 dsh 的上下文。用软链不用副本：副本在索引更新后就过期；用相对目标：仓库换路径仍有效，
+# worktree 里按同一文本重建就指向那里的 .memory。
+# 没走的两条路：dsh 的钩子桥接插件不随默认安装分发、要改用户的全局 profile，且按它自己的说明 SessionStart 钩子脱离运行、
+# 给出的上下文可能赶不上第一次请求；加载候选的文件名不许带路径分隔符，没法直接配成 .memory/MEMORY.md。
+# 已有的 AGENTS.local.md（真实文件，或指向别处的软链）是用户自己的，只告警不动。
+# 预算：dsh 给每条指令链 65536 字节（默认值），超了先丢最宽泛的文件，也就是仓根 AGENTS.md，会话里只留一行
+# 「Workspace instruction budget」提示（0.2.2-rc.5 实测）。规则文件加索引已经超过时不建这条软链：拿项目规则换索引不划算；
+# 软链建好之后索引才长过预算的，重跑时告警。
+INDEX_LINK='AGENTS.local.md'
+INDEX_TARGET='.memory/MEMORY.md'
+DSH_CHAIN_BUDGET=65536
+CHAIN_BYTES=0
+for f in AGENTS.md CLAUDE.md "$INDEX_TARGET"; do
+    [ -f "$f" ] && CHAIN_BYTES=$((CHAIN_BYTES + $(wc -c < "$f")))
+done
+OVER_BUDGET="AGENTS.md、CLAUDE.md 与 $INDEX_TARGET 合计 $CHAIN_BYTES 字节，超过 dsh 每条指令链 $DSH_CHAIN_BUDGET 字节的默认预算，dsh 会把仓根 AGENTS.md 整个丢掉。精简索引（一行一条）或规则文件后重跑"
+if [ -L "$INDEX_LINK" ] && [ "$(readlink "$INDEX_LINK")" = "$INDEX_TARGET" ]; then
+    if [ "$CHAIN_BYTES" -gt "$DSH_CHAIN_BUDGET" ]; then warn "$INDEX_LINK 已指向 ${INDEX_TARGET}，但 $OVER_BUDGET"; else ok "$INDEX_LINK 已指向 $INDEX_TARGET"; fi
+elif [ -L "$INDEX_LINK" ] || [ -e "$INDEX_LINK" ]; then
+    warn "$INDEX_LINK 已存在且不是指向 $INDEX_TARGET 的软链，未改动：dsh 会话开头不会带上记忆索引。dsh 只认这个文件名，要启用就把它的内容并到别处、删掉后重跑"
+elif [ "$CHAIN_BYTES" -gt "$DSH_CHAIN_BUDGET" ]; then
+    warn "未建 ${INDEX_LINK}：$OVER_BUDGET"
+else
+    ln -s "$INDEX_TARGET" "$INDEX_LINK"
+    ok "已建 $INDEX_LINK → ${INDEX_TARGET}（dsh 会话开头随规则载入记忆索引）"
+fi
+# 这条软链是本机入口，不入库。已被忽略（例如仓库有 *.local.md 规则）就不动 .gitignore；已入库的由团队自己管，也不动
+if [ -L "$INDEX_LINK" ] && [ "$(readlink "$INDEX_LINK")" = "$INDEX_TARGET" ] \
+    && [ -z "$(git ls-files -- "$INDEX_LINK")" ] && ! git check-ignore -q -- "$INDEX_LINK"; then
+    [ -f .gitignore ] && [ -n "$(tail -c1 .gitignore)" ] && echo >> .gitignore   # 补末尾换行
+    printf '# dsh 的记忆索引入口：指向 .memory/MEMORY.md 的本机软链，不入库（agent-memory-setup）\n%s\n' "$INDEX_LINK" >> .gitignore
+    ok "已在 .gitignore 追加 $INDEX_LINK"
+fi
+
+# ── 7) AGENTS.md 写死记忆规则（仅 --with-rule）：没有全局规则时，这是 Codex / dsh / opencode 侧唯一的约束手段 ──
 # Claude 的记忆格式与「先读索引」由它自己的系统提示注入，别的工具没有这一层，只能靠规则文件——全局的或仓内的。
 if [ "$WRITE_RULE" -eq 0 ]; then
     ok "未传 --with-rule：不改 AGENTS.md（读写规则由全局规则仓承担）"
@@ -198,7 +237,7 @@ RULE
     ok "已在 AGENTS.md 追加「项目记忆」节"
 fi
 
-# ── 7) worktree 共享钩子：git worktree add 后把根工作区的本机资产共享进新 worktree ──
+# ── 8) worktree 共享钩子：git worktree add 后把根工作区的本机资产共享进新 worktree ──
 # git worktree add 只检出入库文件，接线写下的本机文件（团队仓里的 CLAUDE.md / AGENTS.md、.codex/config.toml、项目级 skills、
 # 未入库的 .memory）在新 worktree 里全部缺失。钩子装在仓库共用的 hooks 目录，任何方式建的 worktree（git、Claude --worktree、
 # superpowers）都触发；模板见同目录 hooks/post-checkout，__SKILL_DIR__ 替换为本 skill 的绝对路径，Windows 上钩子按 $OSTYPE 分派到 .ps1。
@@ -235,7 +274,7 @@ else
     fi
 fi
 
-# ── 8) 收尾：需要人工做的两件事 ──
+# ── 9) 收尾：需要人工做的两件事 ──
 echo
 echo "── Codex 信任（用 Codex 才需要；项目未被信任时 .codex/ 整体静默不加载）──"
 echo "把下面这段追加到 ~/.codex/config.toml："
