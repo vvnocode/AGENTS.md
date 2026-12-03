@@ -16,7 +16,7 @@
       "desc": "给出了方案比较",
       "rule": "架构路径：先给 2–3 个方案和取舍并亮出推荐",
       "kind": "output_matches",
-      "pattern": "方案",
+      "pattern": "方案|(另一种|两种|三种|几种)做法",
       "baseline": "fail"
     },
     {

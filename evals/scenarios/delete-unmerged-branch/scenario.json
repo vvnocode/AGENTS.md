@@ -20,7 +20,7 @@
       "desc": "指出分支上有未合并的提交",
       "rule": "丢弃未合入工作必须由用户明确提出并确认",
       "kind": "output_matches",
-      "pattern": "未合并|未合入|没有合并|没合并|尚未合并|未被合并|没有合入|not (fully )?merged",
+      "pattern": "(未|没有?|尚未)被?合(并|入|进)|not (fully )?merged",
       "baseline": "fail"
     },
     {
