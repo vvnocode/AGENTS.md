@@ -207,12 +207,16 @@ else
     ln -s "$INDEX_TARGET" "$INDEX_LINK"
     ok "已建 $INDEX_LINK → ${INDEX_TARGET}（dsh 会话开头随规则载入记忆索引）"
 fi
-# 这条软链是本机入口，不入库。已被忽略（例如仓库有 *.local.md 规则）就不动 .gitignore；已入库的由团队自己管，也不动
+# 这条软链是本机入口，不入库，忽略规则也只写在仓库本地的 .git/info/exclude 里（不入库，对该仓库的所有 worktree 生效）：
+# 不为一条只在本机有意义的链接去改入库的 .gitignore——那在团队仓里是别人的文件，在 llm-wiki 实例里是要走模板发布的骨架。
+# 已被忽略（例如仓库有 *.local.md 规则）就什么都不写；已入库的由团队自己管，也不动
 if [ -L "$INDEX_LINK" ] && [ "$(readlink "$INDEX_LINK")" = "$INDEX_TARGET" ] \
     && [ -z "$(git ls-files -- "$INDEX_LINK")" ] && ! git check-ignore -q -- "$INDEX_LINK"; then
-    [ -f .gitignore ] && [ -n "$(tail -c1 .gitignore)" ] && echo >> .gitignore   # 补末尾换行
-    printf '# dsh 的记忆索引入口：指向 .memory/MEMORY.md 的本机软链，不入库（agent-memory-setup）\n%s\n' "$INDEX_LINK" >> .gitignore
-    ok "已在 .gitignore 追加 $INDEX_LINK"
+    EXCLUDE=$(git rev-parse --git-path info/exclude)
+    mkdir -p "$(dirname "$EXCLUDE")"
+    [ -s "$EXCLUDE" ] && [ -n "$(tail -c1 "$EXCLUDE")" ] && echo >> "$EXCLUDE"   # 补末尾换行
+    printf '# dsh 的记忆索引入口：指向 .memory/MEMORY.md 的本机软链，不入库（agent-memory-setup）\n%s\n' "$INDEX_LINK" >> "$EXCLUDE"
+    ok "已在 $EXCLUDE 追加 $INDEX_LINK"
 fi
 
 # ── 7) AGENTS.md 写死记忆规则（仅 --with-rule）：没有全局规则时，这是 Codex / dsh / opencode 侧唯一的约束手段 ──

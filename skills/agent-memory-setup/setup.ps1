@@ -276,13 +276,19 @@ cannot settle (AGENTS.md and CLAUDE.md both plain files with different content) 
             if ($indexLinked) { Ok "created $IndexLink -> .memory/MEMORY.md (dsh loads the memory index with the rules at session start)" }
             else { Warn "$IndexLink not created: a file symbolic link needs Developer Mode (Settings > For developers) or an elevated shell; enable one and rerun. No copy is made instead: it would go stale as soon as the index changes. Until then dsh sessions do not start with the memory index" }
         }
-        # The link is machine-local and stays out of the repo. Already ignored (for example by a *.local.md rule): leave
-        # .gitignore alone; tracked: the team manages it, leave it alone too (check-ignore is always false for tracked files)
+        # The link is machine-local and stays out of the repo, and so does its ignore rule: it goes into the repository's
+        # own .git/info/exclude (untracked, valid for every worktree of the repo). A link that only matters on this machine
+        # is no reason to edit the tracked .gitignore -- in a team repo that file belongs to others, in an llm-wiki instance
+        # it is part of the skeleton that changes through template releases. Already ignored (for example by a *.local.md
+        # rule): write nothing; tracked: the team manages it, leave it alone too (check-ignore is always false for tracked files)
         if ($indexLinked -and -not (Invoke-Git ls-files -- $IndexLink) -and -not (Invoke-Git check-ignore -- $IndexLink)) {
-            $gi = if (Test-Path $giPath -PathType Leaf) { Read-File $giPath } else { '' }
-            if ($gi -and -not $gi.EndsWith("`n")) { $gi += "`n" }
-            Write-File $giPath ($gi + (Get-Text $B64.IndexLinkIgnore))
-            Ok "appended $IndexLink to .gitignore"
+            $excludeRel = [string](Invoke-Git rev-parse --git-path info/exclude)
+            $exclude = Get-RepoFile $excludeRel
+            New-Item -ItemType Directory -Force (Split-Path $exclude -Parent) | Out-Null
+            $ex = if (Test-Path -LiteralPath $exclude -PathType Leaf) { Read-File $exclude } else { '' }
+            if ($ex -and -not $ex.EndsWith("`n")) { $ex += "`n" }
+            Write-File $exclude ($ex + (Get-Text $B64.IndexLinkIgnore))
+            Ok "appended $IndexLink to $excludeRel"
         }
 
         # -- 7) Memory rules inside AGENTS.md (only with -WithRule): without a global rule set this is the only lever for

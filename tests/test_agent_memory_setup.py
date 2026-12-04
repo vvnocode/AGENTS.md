@@ -5,7 +5,8 @@
 - 全新仓库一跑到位：CLAUDE.md 只含一行 @AGENTS.md 引用、.memory/MEMORY.md、.claude/settings.local.json 指向仓内 .memory、
   .gitignore 忽略 settings.local.json、.codex/config.toml 不再关 Codex 记忆（由 memory-sync 同步回 .memory）；默认不往 AGENTS.md 写记忆节（全局规则承担）
 - 旧接线写的 [memories] 三 false 块被整块删除；用户自定义 [memories] 保留并告警；全局 features.memories 未开只提示不代开
-- dsh 的记忆索引入口：AGENTS.local.md 是指向 .memory/MEMORY.md 的相对软链并被忽略；已被通配规则忽略时不追加字面行；
+- dsh 的记忆索引入口：AGENTS.local.md 是指向 .memory/MEMORY.md 的相对软链并被忽略，忽略规则写在仓库本地的
+  .git/info/exclude、不改入库的 .gitignore，重跑不重复追加；已被通配规则忽略时不追加字面行；
   用户自己的 AGENTS.local.md（真实文件或指向别处的软链）不动、只告警
 - 重跑幂等：第二次运行后所有产物字节不变
 - 只有 CLAUDE.md 的仓库：改名为 AGENTS.md 并写引用行，正文不丢
@@ -233,6 +234,11 @@ class AgentMemorySetupTest(unittest.TestCase):
         """软链里存的目标文本；setup.ps1 在 Windows 上写反斜杠，统一成正斜杠再比。"""
         return os.readlink(path).replace("\\", "/")
 
+    def exclude_lines(self) -> list[str]:
+        """仓库本地忽略文件 .git/info/exclude 的各行；文件不存在时为空。它不入库，对该仓库的所有 worktree 生效。"""
+        path = self.repo / ".git" / "info" / "exclude"
+        return path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+
     def warning_lines(self, proc: subprocess.CompletedProcess) -> list[str]:
         """输出里的告警行。只断言「有告警」区分不开是哪一步报的，所以按行取出来再点名。"""
         return [line for line in proc.stdout.splitlines() if line.startswith(self.WARN_MARK)]
@@ -251,8 +257,23 @@ class AgentMemorySetupTest(unittest.TestCase):
         self.assertIn("FROTZ", link.read_text(encoding="utf-8"), "经链接读到的必须是当前索引，不能是建链时的副本")
         ignored = subprocess.run(["git", "check-ignore", "-q", "AGENTS.local.md"], cwd=self.repo, check=False)
         self.assertEqual(ignored.returncode, 0, "AGENTS.local.md 是本机入口，必须被忽略")
+        # 这条软链只在本机有意义：忽略规则写进仓库本地的 .git/info/exclude，不去改团队入库的 .gitignore
+        self.assertIn("AGENTS.local.md", self.exclude_lines())
+        self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
         # 只看这一步自己有没有告警：别的提示（如 .ps1 在没有 python 命令的机器上那一行）与本用例无关
         self.assertFalse(any("AGENTS.local.md" in line for line in self.warning_lines(proc)), proc.stdout)
+
+    def test_index_link_ignore_line_is_written_once(self) -> None:
+        """重跑 setup：.git/info/exclude 里的忽略行只有一条，原有内容还在。"""
+        self.require_file_symlink()
+        exclude = self.repo / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text("# 我自己的本地忽略\nscratch/", encoding="utf-8")     # 末尾故意不带换行
+        self.run_setup()
+        self.run_setup()
+        lines = self.exclude_lines()
+        self.assertEqual(lines.count("AGENTS.local.md"), 1, lines)
+        self.assertIn("scratch/", lines, "原有的一行不能被接坏")
 
     def test_index_link_respects_existing_ignore_pattern(self) -> None:
         """仓库已经用通配规则（*.local.md）忽略了它：不再往 .gitignore 追加字面行。"""
@@ -261,6 +282,7 @@ class AgentMemorySetupTest(unittest.TestCase):
         self.run_setup()
         self.assertTrue((self.repo / "AGENTS.local.md").is_symlink())
         self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
+        self.assertNotIn("AGENTS.local.md", self.exclude_lines())
 
     # dsh 每条指令链的默认预算（字节）；超了它先丢最宽泛的文件，也就是仓根 AGENTS.md（0.2.2-rc.5 实测）
     DSH_BUDGET = "65536"
@@ -300,6 +322,7 @@ class AgentMemorySetupTest(unittest.TestCase):
         self.run_setup()
         self.run_setup()
         self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
+        self.assertNotIn("AGENTS.local.md", self.exclude_lines())
 
     def test_existing_agents_local_md_is_kept(self) -> None:
         """用户自己的 AGENTS.local.md（真实文件）：不覆盖，也不替它加忽略规则；告警点名该文件，其余步骤照做。"""
@@ -310,6 +333,7 @@ class AgentMemorySetupTest(unittest.TestCase):
         self.assertFalse(local.is_symlink())
         self.assertEqual(local.read_text(encoding="utf-8"), mine)
         self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
+        self.assertNotIn("AGENTS.local.md", self.exclude_lines())
         self.assertTrue(any("AGENTS.local.md" in line for line in self.warning_lines(proc)), proc.stdout)
         self.assertIn(self.WARN_SUMMARY, proc.stdout)
         self.assertTrue((self.repo / ".codex" / "config.toml").is_file())
