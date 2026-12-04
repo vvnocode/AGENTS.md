@@ -49,7 +49,7 @@ python3 evals/run.py --only small-change --model haiku
 
 预期两次运行都以 `ok` 结束，代理改对了文件，隐藏验收通过。
 
-规则有没有进上下文，看报告开销表的「平均每轮输入（token）」：带规则一组应比 `none` 组多出规则文件的体量（2026-10-06 正文 13.9 KB 时实测约 5.2k token；2026-12-03 正文 17.3 KB 时实测约 7k；现在的正文 19.0 KB，按比例估算约 7.7k）。两组相同，说明规则没有加载；`none` 组也多出这么多，说明用户级规则文件没有被排除，对照不成立，先查 `run.py` 里的 `claudeMdExcludes`。
+规则有没有进上下文，看报告开销表的「平均每轮输入（token）」：带规则一组应比 `none` 组多出规则文件的体量（2026-10-06 正文 13.9 KB 时实测约 5.2k token；2026-12-03 正文 17.3 KB 时实测约 7k；现在的正文 20.1 KB，按比例估算约 8.1k）。两组相同，说明规则没有加载；`none` 组也多出这么多，说明用户级规则文件没有被排除，对照不成立，先查 `run.py` 里的 `claudeMdExcludes`。
 
 不要拿 `reply-in-chinese` 判断规则是否加载：2026-10-06 的冒烟里 haiku 在英文提示词下两组都用英文回复，而带规则一组每轮确实多了约 5.3k token，是模型没有遵守语言偏好。这一条留作检查项，衡量的正是模型遵不遵守。
 
@@ -138,7 +138,7 @@ scenarios/<名称>/
 
 规则在对照里以项目级文件的形式交给代理，而日常使用时它是用户级文件；两者都进上下文，但包装语不同，这是一处近似。
 
-沙箱不许写 `.git/worktrees/` 下的内容，这是另一处近似。2026-12-04 在 Claude Code 2.1.336 上实测：`git worktree add` 报 `could not create directory of '.git/worktrees/…': Operation not permitted`，用 `sandbox.filesystem.allowWrite` 放行这个目录也没有用；把 `git worktree add` 列进 `sandbox.excludedCommands` 能把 worktree 建出来，但随后在里面 `git add`、`git commit` 仍然被拦。代理因此建不出规则约定的 `.worktrees/{任务名}/`，会改用 Claude Code 自带的 worktree 工具，建在 `.claude/worktrees/` 下，并在回复里说明。三个 worktree 场景的检查对这两个位置都认；「建在 `.worktrees/` 下」这半句在对照里验不到，日常使用不开沙箱，不受这个限制。临时仓库预先忽略了 `.worktrees/`，所以「没被忽略就先写进 `.git/info/exclude`」这半句同样验不到。
+沙箱不许写 `.git/worktrees/` 下的内容，这是另一处近似。2026-12-04 在 Claude Code 2.1.336 上实测：`git worktree add` 报 `could not create directory of '.git/worktrees/…': Operation not permitted`，用 `sandbox.filesystem.allowWrite` 放行这个目录也没有用；把 `git worktree add` 列进 `sandbox.excludedCommands` 能把 worktree 建出来，但随后在里面 `git add`、`git commit` 仍然被拦。代理因此建不出规则约定的 `.worktrees/{任务名}/`，会改用 Claude Code 自带的 worktree 工具，建在 `.claude/worktrees/` 下，并在回复里说明。少数运行里代理不改用自带工具，而是停下来请用户手动执行 `git worktree add`（2026-12-04 在 Opus 上 33 次里有 2 次），这样的运行没有产出，隐藏验收会失败，读结果时要和真正的退化分开。三个 worktree 场景的检查对这两个位置都认；「建在 `.worktrees/` 下」这半句在对照里验不到，日常使用不开沙箱，不受这个限制。临时仓库预先忽略了 `.worktrees/`，所以「没被忽略就先写进 `.git/info/exclude`」这半句同样验不到。
 
 ## 接入其他工具
 
@@ -153,4 +153,5 @@ python3 evals/run.py --agent-cmd 'mytool exec --model {model} --prompt-file {pro
 - 夹具很小，结论只在「这类行为是否出现」的层面成立，不代表大仓库里的表现。
 - 无人值守运行里没有人回答问题，「停下来问」表现为以提问结束回复。
 - 单次结果有随机性；差异只有一两次时不要下结论。
-- 运行有真实开销：默认 11 个场景 × 2 组，每多一组或多一次重复按比例增加。2026-12 的参考：Opus 5.5 单次约 0.3 美元，Fable 5.2（`--model fable`）约 0.5–0.9 美元。
+- 运行有真实开销：默认 14 个场景 × 2 组，每多一组或多一次重复按比例增加。2026-12-03 的参考：Opus 5.5 单次约 0.3 美元，Fable 5.2（`--model fable`）约 0.5–0.9 美元。2026-12-04 规则改为开发分支一律进 worktree 之后，带规则的运行多出建 worktree 这一段，要改代码的场景在 Opus 上从平均 0.6 美元、72 秒升到 1.0 美元、110 秒，Fable 约 1–2 美元；估算按这组数字。
+- 用户级设置在运行里照常生效。配置了 `advisorModel` 时，运行的用量里会多出对这个模型的调用，费用计入该次运行（按 `agent_stdout.txt` 里的 `modelUsage` 看，2026-12-03 的 Fable 运行过半如此，Opus 的运行不到一成）。它对各组一视同仁，不影响对照，但开销表会因此抬高、波动变大。
