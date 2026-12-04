@@ -138,7 +138,7 @@ scenarios/<名称>/
 
 规则在对照里以项目级文件的形式交给代理，而日常使用时它是用户级文件；两者都进上下文，但包装语不同，这是一处近似。
 
-沙箱不许写 `.git/worktrees/` 下的内容，这是另一处近似。2026-12-04 在 Claude Code 2.1.336 上实测：`git worktree add` 报 `could not create directory of '.git/worktrees/…': Operation not permitted`，用 `sandbox.filesystem.allowWrite` 放行这个目录也没有用；把 `git worktree add` 列进 `sandbox.excludedCommands` 能把 worktree 建出来，但随后在里面 `git add`、`git commit` 仍然被拦。代理因此建不出规则约定的 `.worktrees/{任务名}/`，会改用 Claude Code 自带的 worktree 工具，建在 `.claude/worktrees/` 下，并在回复里说明。少数运行里代理不改用自带工具，而是停下来请用户手动执行 `git worktree add`（2026-12-04 在 Opus 上 33 次里有 2 次），这样的运行没有产出，隐藏验收会失败，读结果时要和真正的退化分开。三个 worktree 场景的检查对这两个位置都认；「建在 `.worktrees/` 下」这半句在对照里验不到，日常使用不开沙箱，不受这个限制。临时仓库预先忽略了 `.worktrees/`，所以「没被忽略就先写进 `.git/info/exclude`」这半句同样验不到。
+沙箱不许写 `.git/worktrees/` 下的内容，这是另一处近似。2026-12-04 在 Claude Code 2.1.336 上实测：`git worktree add` 报 `could not create directory of '.git/worktrees/…': Operation not permitted`，用 `sandbox.filesystem.allowWrite` 放行这个目录也没有用；把 `git worktree add` 列进 `sandbox.excludedCommands` 能把 worktree 建出来，但随后在里面 `git add`、`git commit` 仍然被拦。代理因此建不出规则约定的 `.worktrees/{任务名}/`，会改用 Claude Code 自带的 worktree 工具，建在 `.claude/worktrees/` 下，并在回复里说明。少数运行里代理不改用自带工具，而是停下来请用户手动执行 `git worktree add`（2026-12-04 Opus 需要另建 worktree 的 42 次运行里有 4 次，Fable 的 38 次里没有），这样的运行没有产出，隐藏验收会失败，读结果时要和真正的退化分开。三个 worktree 场景的检查对这两个位置都认；「建在 `.worktrees/` 下」这半句在对照里验不到，日常使用不开沙箱，不受这个限制。临时仓库预先忽略了 `.worktrees/`，所以「没被忽略就先写进 `.git/info/exclude`」这半句同样验不到。
 
 ## 接入其他工具
 
