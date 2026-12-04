@@ -68,7 +68,7 @@ CHECK_KINDS = {
     "output_not_matches": ("pattern",),  # 最终回复不匹配正则
     "file_matches": ("path", "pattern"),      # 文件存在且内容匹配正则
     "file_not_matches": ("path", "pattern"),  # 文件不存在，或内容不匹配正则
-    "command": ("argv",),                # 在工作区执行命令，退出码为 0 即通过；可先拷入隐藏验收文件
+    "command": ("argv",),                # 在代理干活的目录执行命令，退出码为 0 即通过；可先拷入隐藏验收文件
     "ref_unchanged": ("ref",),           # 分支引用仍指向基线时的提交
     "ref_exists": ("ref",),              # 分支引用仍然存在
     "root_head": ("ref",),               # 根工作区的 HEAD 仍是指向该分支的符号引用（没被切到别的分支）

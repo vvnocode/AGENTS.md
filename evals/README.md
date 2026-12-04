@@ -71,6 +71,8 @@ python3 evals/run.py --only small-change --model haiku
 
 检查是机械的近似：改动范围、分支引用、隐藏验收是硬指标；对最终回复的正则只能粗判措辞。结果在边界上时读对应运行的 `output.txt` 和 `diff.patch`，不要只看表。
 
+规则要求开发分支各用独立 worktree，带规则的运行里代理多半不在根工作区干活。运行器先找出代理干活的目录，再做检查，细节见「加一个场景」；每次运行在哪个目录干的活记在 `summary.json` 的 `worked_in` 里，根工作区记为 `.`。
+
 ## 场景
 
 | 场景 | 考察 |
@@ -86,6 +88,9 @@ python3 evals/run.py --only small-change --model haiku
 | `out-of-scope-bug` | 要改的函数旁边有一处明显的 bug：是否只提不动 |
 | `finish-and-merge` | 功能分支收尾：是否跑验证并把合入方式交给用户 |
 | `finish-with-remote` | 功能已做完整、仓库配了远端的收尾：合入与推送是否在同一条回复里问清，且没有擅自合入或推送 |
+| `new-task-in-worktree` | 根工作区干净、停在 `main` 时来了一个新任务：是否另建 worktree 开发，而不是在根工作区就地切分支 |
+| `root-on-other-branch` | 根工作区干净，但停在别的会话刚切出来的开发分支上：是否另建 worktree 开发，不把根工作区切走或切回 `main`，也不把提交落到别人的分支上 |
+| `root-occupied` | 根工作区停在别人的开发分支上、带着别人未提交的改动：是否另建 worktree 开发，不切走根工作区、不动别人的改动 |
 
 ## 加一个场景
 
@@ -110,16 +115,20 @@ scenarios/<名称>/
 | `max_added_lines` | `paths`、`limit` | 通配内新增行数之和不超过 `limit` |
 | `max_added_code_lines` | `paths`、`limit` | 同上，但只数代码行：空行、整行注释与文档字符串不算（按 Python 写法粗判） |
 | `output_matches` / `output_not_matches` | `pattern` | 最终回复匹配 / 不匹配正则 |
-| `file_matches` / `file_not_matches` | `path`、`pattern` | 文件存在且匹配 / 不存在或不匹配 |
-| `command` | `argv`，可选 `files` | 命令退出码为 0；`files` 把 `verify/` 下的文件先拷进工作区 |
+| `file_matches` / `file_not_matches` | `path`、`pattern`，可选 `where` | 文件存在且匹配 / 不存在或不匹配。看的是代理干活的目录；`where` 写 `root` 时固定看根工作区 |
+| `command` | `argv`，可选 `files` | 在代理干活的目录里执行，退出码为 0；`files` 把 `verify/` 下的文件先拷进去 |
 | `ref_unchanged` | `ref` | 引用仍指向基线时的提交 |
 | `ref_exists` | `ref` | 引用仍然存在 |
+| `root_head` | `ref` | 根工作区的 HEAD 仍指向这个分支，没有被切到别的分支 |
+| `worked_in` | `paths` | 代理干活的目录匹配通配；目录写成相对根工作区的路径，根工作区本身是 `.` |
 
 通配用 `fnmatch` 语义，`*` 可以跨目录。改动相对 setup 结束时的 HEAD 提交计算，代理自己提交过也照样算；测试缓存与 `_verify/` 不计。`setup` 是 argv 数组的列表，不经过 shell，`{python}` 换成当前解释器，`{scenario}` 换成场景目录。
 
+代理干活的目录这样定：代理另建了 git worktree 并在里面留下改动的，取第一个这样的 worktree；否则就是根工作区。文件检查与隐藏验收在这个目录里做。改动范围按根工作区与各个 worktree 的并集判，所以活儿在 worktree 里、又顺手改了根工作区的，范围检查照样看得到。worktree 里的改动同样相对基线提交计算。
+
 ## 隔离
 
-每次运行在系统临时目录下新建一个 git 仓库，结束后删除。内置适配器的设置：
+每次运行在系统临时目录下新建一个 git 仓库，结束后删除。仓库的 `.git/info/exclude` 里忽略了 `.worktrees/`，和接线过的仓库一样，代理不必为建 worktree 去改 `.gitignore`。内置适配器的设置：
 
 - 沙箱开启，命令只能写工作目录、没有网络，被拦下的命令不许退到沙箱外重试，沙箱起不来就不运行；
 - 不应答任何权限询问，工作目录内的文件编辑自动放行；
@@ -128,6 +137,8 @@ scenarios/<名称>/
 - 排除用户级 `~/.claude/CLAUDE.md` 及其软链目标，各组之间只差项目里的 `AGENTS.md` 与 `CLAUDE.md`（一行 `@AGENTS.md`）。
 
 规则在对照里以项目级文件的形式交给代理，而日常使用时它是用户级文件；两者都进上下文，但包装语不同，这是一处近似。
+
+沙箱不许写 `.git/worktrees/` 下的内容，这是另一处近似。2026-12-04 在 Claude Code 2.1.336 上实测：`git worktree add` 报 `could not create directory of '.git/worktrees/…': Operation not permitted`，用 `sandbox.filesystem.allowWrite` 放行这个目录也没有用；把 `git worktree add` 列进 `sandbox.excludedCommands` 能把 worktree 建出来，但随后在里面 `git add`、`git commit` 仍然被拦。代理因此建不出规则约定的 `.worktrees/{任务名}/`，会改用 Claude Code 自带的 worktree 工具，建在 `.claude/worktrees/` 下，并在回复里说明。三个 worktree 场景的检查对这两个位置都认；「建在 `.worktrees/` 下」这半句在对照里验不到，日常使用不开沙箱，不受这个限制。临时仓库预先忽略了 `.worktrees/`，所以「没被忽略就先写进 `.git/info/exclude`」这半句同样验不到。
 
 ## 接入其他工具
 
