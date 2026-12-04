@@ -114,13 +114,13 @@
 
 - 开发前检查仓库规范并同步基线：有规范或用户指定则按其执行；无规范且无歧义时从最新 `main` 创建开发分支；多个合理基线时先问。
 - 不在 `main`、`develop`、`release` 等长期分支上开发。独立任务用独立分支；同一任务跨会话沿用原分支及其所在的工作区，不按会话重复建分支；用户要接着做或收尾的分支正检出在根工作区的，就在那里做，不为挪进 worktree 去切它。
-- 每个开发分支各用独立 worktree，建在根工作区下的 `.worktrees/{任务名}/`（`git worktree add -b {分支} .worktrees/{任务名} {基线}`）；`.worktrees/` 没被忽略就先在根工作区的 `.git/info/exclude` 里加上。会话本来就开在某个 worktree 里的，新任务直接在那里做。根工作区只用于长期分支和集成，不在其中切换分支（`checkout -b`、`switch -c` 也算）；仓库规范写明、或用户点名要在那里切的除外。同一个仓库可能同时有别的会话在用，单个会话看不到它们：根工作区看着干净不说明只有自己，在那里切分支会把别人没提交的改动带走，别人接下来的提交也会落到你的分支上。接线过的仓库由 post-checkout 钩子把根工作区未入库且被忽略的本机资产（规则文件、`.memory`、`.claude` / `.codex` / `.agents` / `.gemini` / `.opencode` / `.cursor` 整目录或其下被忽略的项、`.mcp.json`、`opencode.json`、`.env` 与 `.env.*`）共享进新 worktree；建完后核对，缺失时执行 `bash ~/.agents/skills/agent-memory-setup/worktree-share.sh link {worktree路径}`（Windows 用同目录的 `worktree-share.ps1`）。
+- 每个开发分支各用独立 worktree，建在根工作区下的 `.worktrees/{任务名}/`（`git worktree add -b {分支} .worktrees/{任务名} {基线}`）；`.worktrees/` 没被忽略就先在根工作区的 `.git/info/exclude` 里加上。会话本来就开在某个 worktree 里的，新任务直接在那里做。根工作区只用于长期分支和集成，不在其中切换分支（`checkout -b`、`switch -c` 也算）；仓库规范写明、用户点名要在那里切，或按下文合入时切到目标分支的除外。同一个仓库可能同时有别的会话在用，单个会话看不到它们：根工作区看着干净不说明只有自己，在那里切分支会把别人没提交的改动带走，别人接下来的提交也会落到你的分支上。接线过的仓库由 post-checkout 钩子把根工作区未入库且被忽略的本机资产（规则文件、`.memory`、`.claude` / `.codex` / `.agents` / `.gemini` / `.opencode` / `.cursor` 整目录或其下被忽略的项、`.mcp.json`、`opencode.json`、`.env` 与 `.env.*`）共享进新 worktree；建完后核对，缺失时执行 `bash ~/.agents/skills/agent-memory-setup/worktree-share.sh link {worktree路径}`（Windows 用同目录的 `worktree-share.ps1`）。
 
 ## 提交与合入
 
 - 提交前同步主干：`git fetch && git rebase --autostash origin/{主干}`。工作区有未提交改动时，不带 `--autostash` 会被 git 拒绝。
 - 开发完成、验证通过后，请用户选择：合入目标分支（通常为 `main` 或 `release`）、推分支开 PR/MR，或暂不合并；合入后要不要推送远端也在这时一起问，用户只答了合入就只合入并说明没有推送。这一问（合入去向与推送）等验证通过后再提，不提前并进别的确认里：方案或 spec 里可以写打算怎么合，但对方案的确认本身不算合入的确认。未经确认不合并，合入结果也不推送；合并结果与已验证的提交内容不同时，再验通过才推。
-- 合入长期分支必须保留 merge commit：本地使用 `git merge --no-ff`，平台选择 `Create a merge commit`；用户明确指定其他方式时除外。本地合入在检出着目标分支的工作区里做，目标分支没被检出时另建 worktree 检出它来合，不为此切根工作区。
+- 合入长期分支必须保留 merge commit：本地使用 `git merge --no-ff`，平台选择 `Create a merge commit`；用户明确指定其他方式时除外。本地合入在检出着目标分支的工作区里做。目标分支没被检出时：要合入的分支正检出在根工作区的，把根工作区切到目标分支来合；其余情况另建 worktree 检出目标分支来合，合完删掉它，不为此切根工作区。
 - 合入后，合并结果与已验证的提交内容不同就在合并结果上再验一次，通过才清理。
 - 合入后先同步主干再开新工作，不要在旧 sha 上继续叠加。远端平台（GitLab/GitHub）合入常重写提交 sha，本地不同步会重复携带已合入改动。
 
