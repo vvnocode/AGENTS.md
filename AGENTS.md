@@ -113,8 +113,8 @@
 ## 分支与 worktree
 
 - 开发前检查仓库规范并同步基线：有规范或用户指定则按其执行；无规范且无歧义时从最新 `main` 创建开发分支；多个合理基线时先问。
-- 不在 `main`、`develop`、`release` 等长期分支上开发。独立任务用独立分支；同一任务跨会话沿用原分支，不按会话重复建分支。
-- 并行任务必须各用独立 worktree，放在已被 gitignore 的 `.worktrees/{任务名}/`；根工作区只用于长期分支和集成。接线过的仓库由 post-checkout 钩子把根工作区未入库且被忽略的本机资产（规则文件、`.memory`、`.claude` / `.codex` / `.agents` / `.gemini` / `.opencode` / `.cursor` 整目录或其下被忽略的项、`.mcp.json`、`opencode.json`、`.env` 与 `.env.*`）共享进新 worktree；建完后核对，缺失时执行 `bash ~/.agents/skills/agent-memory-setup/worktree-share.sh link {worktree路径}`（Windows 用同目录的 `worktree-share.ps1`）。
+- 不在 `main`、`develop`、`release` 等长期分支上开发。独立任务用独立分支；同一任务跨会话沿用原分支及其所在的工作区，不按会话重复建分支；用户要接着做或收尾的分支正检出在根工作区的，就在那里做，不为挪进 worktree 去切它。
+- 每个开发分支各用独立 worktree，建在根工作区下的 `.worktrees/{任务名}/`（`git worktree add --no-track -b {分支} .worktrees/{任务名} {基线}`）；`.worktrees/` 没被忽略就先在根工作区的 `.git/info/exclude` 里加上。会话本来就开在某个 worktree 里的，新任务直接在那里做。根工作区只用于长期分支和集成：不在其中创建或切到开发分支（`checkout -b`、`switch -c` 也算），它已经停在与本次任务无关的开发分支上时也不去切它；仓库规范写明、或用户点名要在那里切的除外。同一个仓库可能同时有别的会话在用，单个会话看不到它们：根工作区看着干净不说明只有自己，在那里切分支会把别人没提交的改动带走，别人接下来的提交也会落到你的分支上。接线过的仓库由 post-checkout 钩子把根工作区未入库且被忽略的本机资产（规则文件、`.memory`、`.claude` / `.codex` / `.agents` / `.gemini` / `.opencode` / `.cursor` 整目录或其下被忽略的项、`.mcp.json`、`opencode.json`、`.env` 与 `.env.*`）共享进新 worktree；建完后核对，缺失时执行 `bash ~/.agents/skills/agent-memory-setup/worktree-share.sh link {worktree路径}`（Windows 用同目录的 `worktree-share.ps1`）。
 
 ## 提交与合入
 

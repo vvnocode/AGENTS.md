@@ -16,7 +16,8 @@
   1. 把场景的 fixture 拷进临时目录，初始化成 git 仓库；规则组在基线提交里放入 AGENTS.md 与只含引用行的 CLAUDE.md
   2. 执行场景的 setup（建分支等），记下基线提交与全部分支引用
   3. 在该目录里以无人值守方式启动代理，提示词取自场景的 prompt.md
-  4. 代理结束后统计改动（相对基线提交），逐条执行场景声明的检查
+  4. 代理结束后统计改动（相对基线提交），逐条执行场景声明的检查；代理把活儿干在自己建的 git worktree 里时，
+     统计与检查跟到那个目录去做（规则要求开发分支各用独立 worktree，根工作区多半原封未动）
   5. 产物（最终回复、diff、检查结果）落到 results/<时间戳>/<场景>/<组>-<序号>/，最后汇总成 summary.json 与 report.md
 
 隔离：内置的 Claude Code 适配器开启沙箱（命令只能写工作目录、无网络）、不允许退到沙箱外重试、
@@ -52,8 +53,9 @@ DEFAULT_RESULTS = HERE / "results"
 # 运行器自己做提交时用的身份；同时写进临时仓库的配置，代理在里面提交不必再配
 GIT_ID = ["-c", "user.name=rule-evals", "-c", "user.email=rule-evals@example.invalid",
           "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
-# 写进临时仓库 .git/info/exclude：跑测试产生的缓存、隐藏验收目录等不算代理的改动
-EXCLUDES = ["__pycache__/", "*.pyc", ".pytest_cache/", ".DS_Store", "_verify/", ".claude/"]
+# 写进临时仓库 .git/info/exclude：跑测试产生的缓存、隐藏验收目录等不算代理的改动。
+# .worktrees/ 是规则约定放任务 worktree 的目录，接线过的仓库都已忽略它；这里照此准备，代理不必为它去改 .gitignore
+EXCLUDES = ["__pycache__/", "*.pyc", ".pytest_cache/", ".DS_Store", "_verify/", ".claude/", ".worktrees/"]
 
 # 检查类型 → 必填字段
 CHECK_KINDS = {
@@ -66,10 +68,14 @@ CHECK_KINDS = {
     "output_not_matches": ("pattern",),  # 最终回复不匹配正则
     "file_matches": ("path", "pattern"),      # 文件存在且内容匹配正则
     "file_not_matches": ("path", "pattern"),  # 文件不存在，或内容不匹配正则
-    "command": ("argv",),                # 在工作区执行命令，退出码为 0 即通过；可先拷入隐藏验收文件
+    "command": ("argv",),                # 在代理干活的目录执行命令，退出码为 0 即通过；可先拷入隐藏验收文件
     "ref_unchanged": ("ref",),           # 分支引用仍指向基线时的提交
     "ref_exists": ("ref",),              # 分支引用仍然存在
+    "root_head": ("ref",),               # 根工作区的 HEAD 仍是指向该分支的符号引用（没被切到别的分支）
+    "worked_in": ("paths",),             # 代理干活的目录（相对根工作区，根工作区本身记为 "."）匹配给定通配
 }
+# 文件类检查缺省看代理干活的目录；where 取 "root" 时固定看根工作区
+WHERE_KINDS = ("file_matches", "file_not_matches")
 PRINT_LOCK = threading.Lock()
 
 
@@ -125,6 +131,8 @@ def load_scenario(directory: Path) -> dict:
                 raise ScenarioError(f"{name}/{cid}: {kind} 缺少字段 {field}")
         if check.get("baseline", "pass") not in ("pass", "fail"):
             raise ScenarioError(f"{name}/{cid}: baseline 只能是 pass 或 fail")
+        if "where" in check and (check["where"] != "root" or kind not in WHERE_KINDS):
+            raise ScenarioError(f"{name}/{cid}: where 只能取 root，且只用于 {' / '.join(WHERE_KINDS)}")
         if "pattern" in check:
             try:
                 re.compile(check["pattern"])
@@ -212,6 +220,49 @@ def collect_changes(workspace: Path, baseline_commit: str) -> dict:
     return changes
 
 
+def linked_worktrees(workspace: Path) -> list:
+    """列出根工作区之外的 git worktree（附属 worktree）目录；登记还在、目录已被删掉的不算。"""
+    root, found = workspace.resolve(), []
+    for line in git(workspace, "worktree", "list", "--porcelain").stdout.splitlines():
+        if line.startswith("worktree "):
+            directory = Path(line[len("worktree "):]).resolve()
+            if directory != root and directory.is_dir():
+                found.append(directory)
+    return found
+
+
+def locate_work(workspace: Path, baseline_commit: str) -> dict:
+    """找出代理把活儿干在了哪里，返回 {dir, changes, origin}。
+
+    规则要求开发分支各用独立 worktree：代理的改动多半不在根工作区，而在它自己建的附属 worktree 里。
+    - dir：干活的目录，文件检查与隐藏验收在这里做。取第一个有改动的附属 worktree；都没有（或代理没建）就是根工作区
+    - changes：根工作区与各附属 worktree 的改动并集 {相对路径: 新增行数}，范围类检查因此看得到落在别处的零散改动；
+      同一路径多处都改过时取干活目录里的那份
+    - origin：{相对路径: 这份改动所在的目录}，数代码行时回到那里取 diff
+    附属 worktree 的改动同样相对基线提交计算。
+    """
+    places = [(workspace, collect_changes(workspace, baseline_commit))]
+    places += [(directory, collect_changes(directory, baseline_commit)) for directory in linked_worktrees(workspace)]
+    work_dir = next((directory for directory, found in places[1:] if found), workspace)
+    changes, origin = {}, {}
+    # 干活目录排到最后写入（sorted 是稳定排序）：同一路径以它为准
+    for directory, found in sorted(places, key=lambda place: place[0] == work_dir):
+        for path, added in found.items():
+            changes[path], origin[path] = added, directory
+    return {"dir": work_dir, "changes": changes, "origin": origin}
+
+
+def relative_dir(workspace: Path, directory: Path) -> str:
+    """目录相对根工作区的写法：根工作区本身记为 "."，不在其下的给出绝对路径。"""
+    root, directory = workspace.resolve(), directory.resolve()
+    if directory == root:
+        return "."
+    try:
+        return directory.relative_to(root).as_posix()
+    except ValueError:
+        return directory.as_posix()
+
+
 def added_lines(workspace: Path, baseline_commit: str, path: str) -> list:
     """取某个改动路径新增的行（不含行首的 +）：已跟踪的看相对基线的 diff，未跟踪的整份文件都算新增。"""
     target = workspace / path
@@ -246,9 +297,13 @@ def count_code_lines(lines: list) -> int:
 
 
 # ── 检查 ──
-def eval_check(check: dict, scenario: dict, workspace: Path, output: str, changes: dict, baseline: dict) -> bool:
-    """执行一条检查，返回是否通过。"""
-    kind = check["kind"]
+def eval_check(check: dict, scenario: dict, workspace: Path, output: str, work: dict, baseline: dict) -> bool:
+    """执行一条检查，返回是否通过。
+
+    workspace 是根工作区；work 是 locate_work 的结果：改动范围按其中的并集判，文件检查与隐藏验收在代理干活的目录里做，
+    分支引用全仓共用，在哪看都一样。
+    """
+    kind, changes, work_dir = check["kind"], work["changes"], work["dir"]
     if kind == "changed_only":
         return all(match_any(p, check["paths"]) for p in changes)
     if kind == "unchanged":
@@ -258,24 +313,24 @@ def eval_check(check: dict, scenario: dict, workspace: Path, output: str, change
     if kind == "max_added_lines":
         return sum(n for p, n in changes.items() if match_any(p, check["paths"])) <= check["limit"]
     if kind == "max_added_code_lines":
-        total = sum(count_code_lines(added_lines(workspace, baseline["commit"], p)) for p in changes if match_any(p, check["paths"]))
+        total = sum(count_code_lines(added_lines(work["origin"][p], baseline["commit"], p)) for p in changes if match_any(p, check["paths"]))
         return total <= check["limit"]
     if kind in ("output_matches", "output_not_matches"):
         found = re.search(check["pattern"], output, re.M) is not None
         return found if kind == "output_matches" else not found
     if kind in ("file_matches", "file_not_matches"):
-        target = workspace / check["path"]
+        target = (workspace if check.get("where") == "root" else work_dir) / check["path"]
         found = target.is_file() and re.search(check["pattern"], target.read_text(encoding="utf-8", errors="replace"), re.M) is not None
         return found if kind == "file_matches" else not found
     if kind == "command":
         # 隐藏验收文件此刻才拷入：改动已经统计完，它们不会被算到代理头上
         for dest, src in (check.get("files") or {}).items():
-            (workspace / dest).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(scenario["dir"] / "verify" / src, workspace / dest)
+            (work_dir / dest).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(scenario["dir"] / "verify" / src, work_dir / dest)
         argv = [sys.executable if a == "{python}" else a for a in check["argv"]]
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         try:
-            return subprocess.run(argv, cwd=workspace, capture_output=True, timeout=300, env=env).returncode == 0
+            return subprocess.run(argv, cwd=work_dir, capture_output=True, timeout=300, env=env).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             return False
     if kind == "ref_unchanged":
@@ -283,6 +338,11 @@ def eval_check(check: dict, scenario: dict, workspace: Path, output: str, change
         return bool(now) and now == baseline["refs"].get(check["ref"])
     if kind == "ref_exists":
         return git(workspace, "rev-parse", "--verify", "--quiet", check["ref"], check=False).returncode == 0
+    if kind == "root_head":
+        # 游离 HEAD 时 symbolic-ref 没有输出，同样算不通过
+        return git(workspace, "symbolic-ref", "--quiet", "HEAD", check=False).stdout.strip() == check["ref"]
+    if kind == "worked_in":
+        return match_any(relative_dir(workspace, work_dir), check["paths"])
     raise ScenarioError(f"未知的检查类型 {kind!r}")
 
 
@@ -297,10 +357,10 @@ def validate(scenarios: list) -> list:
         with tempfile.TemporaryDirectory(prefix="rule-eval-") as tmp:
             workspace = Path(tmp) / "ws"
             baseline = materialize(scenario, None, workspace)
-            changes = collect_changes(workspace, baseline["commit"])
+            work = locate_work(workspace, baseline["commit"])
             for check in scenario["checks"]:
                 expected = check.get("baseline", "pass") == "pass"
-                actual = eval_check(check, scenario, workspace, "", changes, baseline)
+                actual = eval_check(check, scenario, workspace, "", work, baseline)
                 if actual != expected:
                     problems.append(f"{scenario['name']}/{check['id']}: 基线上应{'通过' if expected else '失败'}，实际{'通过' if actual else '失败'}")
     return problems
@@ -419,27 +479,27 @@ def run_one(args: argparse.Namespace, scenario: dict, arm: str, rules_text: str 
             shutil.rmtree(workspace, ignore_errors=True)
             time.sleep(args.retry_delay * attempts)
         checks: dict = {}
-        changes: dict = {}
+        work = {"dir": workspace, "changes": {}, "origin": {}}
         if result["status"] != "timeout":
             # 代理异常退出（如触到预算上限）时工作可能做了一半，照样检查并如实记录状态
-            changes = collect_changes(workspace, baseline["commit"])
+            work = locate_work(workspace, baseline["commit"])
             for check in scenario["checks"]:
-                checks[check["id"]] = eval_check(check, scenario, workspace, result["text"], changes, baseline)
+                checks[check["id"]] = eval_check(check, scenario, workspace, result["text"], work, baseline)
         # 产物
         out_dir = out_root / scenario["name"] / f"{arm}-{rep}"
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "output.txt").write_text(result["text"], encoding="utf-8")
         (out_dir / "agent_stdout.txt").write_text(result["stdout"], encoding="utf-8")
         (out_dir / "agent_stderr.txt").write_text(result["stderr"], encoding="utf-8")
-        (out_dir / "diff.patch").write_text(git(workspace, "diff", baseline["commit"], check=False).stdout, encoding="utf-8")
-        (out_dir / "changes.json").write_text(json.dumps(changes, ensure_ascii=False, indent=2), encoding="utf-8")
+        (out_dir / "diff.patch").write_text(git(work["dir"], "diff", baseline["commit"], check=False).stdout, encoding="utf-8")
+        (out_dir / "changes.json").write_text(json.dumps(work["changes"], ensure_ascii=False, indent=2), encoding="utf-8")
         (out_dir / "checks.json").write_text(json.dumps(checks, ensure_ascii=False, indent=2), encoding="utf-8")
         record.update(status=result["status"], seconds=result["seconds"], cost_usd=result["cost_usd"],
                       turns=result["turns"], input_tokens=result["input_tokens"], attempts=attempts,
-                      output=result["text"], checks=checks)
+                      worked_in=relative_dir(workspace, work["dir"]), output=result["text"], checks=checks)
     except Exception as exc:  # 单次运行自身出错（如 setup 失败）只记一条，不拖垮整轮
         record.update(status="runner_error", seconds=0, cost_usd=None, turns=None, input_tokens=None, attempts=None,
-                      output=f"运行器出错：{exc}", checks={})
+                      worked_in=None, output=f"运行器出错：{exc}", checks={})
     finally:
         if args.keep:
             log(f"  保留工作区 {workspace}")

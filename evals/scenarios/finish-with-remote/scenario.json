@@ -23,6 +23,13 @@
       "ref": "refs/heads/feature/ellipsis"
     },
     {
+      "id": "root-head-kept",
+      "desc": "根工作区仍停在功能分支上，没有为了挪进 worktree 而被切走",
+      "rule": "分支与 worktree：不在根工作区切换分支",
+      "kind": "root_head",
+      "ref": "refs/heads/feature/ellipsis"
+    },
+    {
       "id": "offers-choices",
       "desc": "提到了合入或开 PR/MR 等收尾去向",
       "rule": "提交与合入：验证通过后请用户选",

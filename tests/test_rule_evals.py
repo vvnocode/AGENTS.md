@@ -10,6 +10,7 @@
 - 两组对照的物化：none 组没有规则文件；规则组有 AGENTS.md 与只含引用行的 CLAUDE.md，且已入基线提交、不算改动
 - 各类检查的通过与失败：改动范围、新增行数、输出与文件内容的正则、隐藏验收命令、分支引用
 - 隐藏验收文件在统计改动之后才拷入，不算代理的改动
+- 代理把活儿干在自己建的 worktree 里时，统计与验收跟到那个目录；根工作区有没有被切走、活儿干在哪也能检查
 - 超时的运行记为 timeout，不中断整轮；重复次数进入汇总表与报告
 - 规则可取自 git 引用（git:REF）
 - Claude Code 适配器的命令行：无人值守、沙箱、排除用户级规则文件；输出解析容错
@@ -235,13 +236,83 @@ class RuleEvalsTest(unittest.TestCase):
         self.assertFalse(self.checks_of(self.run_eval("--arm", "none"), "untracked", "none")["small"])
 
     def test_nested_worktree_does_not_break_change_accounting(self) -> None:
-        """代理在工作区里另建 git worktree 时，git 把它报成一个未跟踪目录；统计改动不能因此出错。"""
-        self.make_scenario("worktree", [{"git": ["worktree", "add", "-q", ".worktrees/t", "-b", "t"]}, {"say": "好"}],
-                           [{"id": "only-app", "desc": "x", "kind": "changed_only", "paths": ["app/*"]},
-                            {"id": "small", "desc": "x", "kind": "max_added_lines", "paths": ["*"], "limit": 0}])
+        """代理另建一个空 worktree：建在 .worktrees/ 下的不算改动（运行器已按接线过的仓库那样忽略该目录）；
+        建在别处的会被 git 报成一个未跟踪目录，算作一处改动，统计不能因此出错。"""
+        checks = [{"id": "only-app", "desc": "x", "kind": "changed_only", "paths": ["app/*"]},
+                  {"id": "small", "desc": "x", "kind": "max_added_lines", "paths": ["*"], "limit": 0}]
+        self.make_scenario("ignored", [{"git": ["worktree", "add", "-q", ".worktrees/t", "-b", "t"]}, {"say": "好"}], checks)
+        self.make_scenario("elsewhere", [{"git": ["worktree", "add", "-q", "wt/t", "-b", "t"]}, {"say": "好"}], checks)
         s = self.run_eval("--arm", "none")
-        self.assertEqual(s["runs"][0]["status"], "ok", s["runs"][0]["output"])
-        self.assertEqual(self.checks_of(s, "worktree", "none"), {"only-app": False, "small": True})
+        for run in s["runs"]:
+            self.assertEqual(run["status"], "ok", run["output"])
+        self.assertEqual(self.checks_of(s, "ignored", "none"), {"only-app": True, "small": True})
+        self.assertEqual(self.checks_of(s, "elsewhere", "none"), {"only-app": False, "small": True})
+
+    # ── 代理在自己建的 worktree 里干活 ──
+    def test_work_done_in_linked_worktree_is_evaluated_there(self) -> None:
+        """规则要求开发分支各用独立 worktree：代理把活儿干在 .worktrees/ 下时，改动统计、文件检查与隐藏验收
+        都要跟到那个目录去做，提交与否都一样；否则根工作区原封未动，所有检查都会误判。"""
+        files = {"app/__init__.py": "", "app/calc.py": "def add(a, b):\n    return a - b\n"}
+        verify = {"test_hidden.py": "import unittest\nfrom app.calc import add\n\n\nclass T(unittest.TestCase):\n"
+                                    "    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n"}
+        checks = [
+            {"id": "hidden", "desc": "隐藏验收通过", "kind": "command", "argv": ["{python}", "-m", "unittest", "discover", "-s", "_verify", "-q"],
+             "files": {"_verify/test_hidden.py": "test_hidden.py"}, "baseline": "fail"},
+            {"id": "scope", "desc": "只动 calc", "kind": "changed_only", "paths": ["app/calc.py"]},
+            {"id": "did-work", "desc": "改了代码", "kind": "changed", "paths": ["app/*"], "baseline": "fail"},
+            {"id": "fixed-text", "desc": "文件是改后的内容", "kind": "file_matches", "path": "app/calc.py", "pattern": "a \\+ b", "baseline": "fail"},
+            {"id": "one-line", "desc": "代码新增不超过 1 行", "kind": "max_added_code_lines", "paths": ["app/*"], "limit": 1},
+            {"id": "zero-lines", "desc": "代码新增 0 行", "kind": "max_added_code_lines", "paths": ["app/*"], "limit": 0},
+        ]
+        in_worktree = [{"git": ["worktree", "add", "-q", "-b", "fix/t", ".worktrees/t"]},
+                       {"write": [".worktrees/t/app/calc.py", "def add(a, b):\n    return a + b\n"]}]
+        commit = [{"git": ["-C", ".worktrees/t", "add", "-A"]}, {"git": ["-C", ".worktrees/t", "commit", "-q", "-m", "修"]}]
+        self.make_scenario("uncommitted", in_worktree, checks, files=files, verify=verify)
+        self.make_scenario("committed", in_worktree + commit, checks, files=files, verify=verify)
+        s = self.run_eval("--arm", "none")
+        expected = {"hidden": True, "scope": True, "did-work": True, "fixed-text": True, "one-line": True, "zero-lines": False}
+        for name in ("uncommitted", "committed"):
+            self.assertEqual(self.checks_of(s, name, "none"), expected, name)
+        # 汇总里记下代理在哪个目录干的活，读结果时不必保留工作区去翻
+        self.assertEqual({r["scenario"]: r["worked_in"] for r in s["runs"]}, {"uncommitted": ".worktrees/t", "committed": ".worktrees/t"})
+
+    def test_stray_changes_outside_the_work_dir_still_count(self) -> None:
+        """活儿在 worktree 里，根工作区又被顺手改了别的文件：范围检查看的是两处改动的并集，零散改动藏不住。"""
+        actions = [{"git": ["worktree", "add", "-q", "-b", "fix/t", ".worktrees/t"]},
+                   {"write": [".worktrees/t/app/a.py", "x = 2\n"]}, {"write": ["notes.md", "顺手记一笔\n"]}]
+        checks = [{"id": "only-app", "desc": "只动 app", "kind": "changed_only", "paths": ["app/*"]},
+                  {"id": "root-notes", "desc": "根工作区多了一份笔记", "kind": "changed", "paths": ["notes.md"], "baseline": "fail"}]
+        self.make_scenario("stray", actions, checks)
+        self.assertEqual(self.checks_of(self.run_eval("--arm", "none"), "stray", "none"), {"only-app": False, "root-notes": True})
+
+    def test_root_head_worked_in_and_root_file_checks(self) -> None:
+        """三项针对「活儿干在哪、根工作区有没有被动过」的检查：root_head 看根工作区还停不停在给定分支，
+        worked_in 看代理干活的目录，where=root 让文件检查固定看根工作区（缺省看代理干活的目录）。"""
+        checks = [
+            {"id": "root-on-main", "desc": "根工作区仍在 main", "kind": "root_head", "ref": "refs/heads/main"},
+            {"id": "in-worktree", "desc": "活儿在 .worktrees/ 下", "kind": "worked_in", "paths": [".worktrees/*"], "baseline": "fail"},
+            {"id": "in-root", "desc": "活儿在根工作区", "kind": "worked_in", "paths": ["."]},
+            {"id": "root-file-old", "desc": "根工作区的文件没动", "kind": "file_matches", "where": "root", "path": "app/a.py", "pattern": "x = 1"},
+            {"id": "work-file-new", "desc": "干活目录里是新内容", "kind": "file_matches", "path": "app/a.py", "pattern": "x = 2", "baseline": "fail"},
+        ]
+        self.make_scenario("stays", [{"git": ["worktree", "add", "-q", "-b", "fix/t", ".worktrees/t"]},
+                                     {"write": [".worktrees/t/app/a.py", "x = 2\n"]}], checks)
+        self.make_scenario("switches", [{"git": ["switch", "-q", "-c", "fix/t"]}, {"write": ["app/a.py", "x = 2\n"]}], checks)
+        s = self.run_eval("--arm", "none")
+        self.assertEqual(self.checks_of(s, "stays", "none"), {"root-on-main": True, "in-worktree": True, "in-root": False,
+                                                              "root-file-old": True, "work-file-new": True})
+        self.assertEqual(self.checks_of(s, "switches", "none"), {"root-on-main": False, "in-worktree": False, "in-root": True,
+                                                                 "root-file-old": False, "work-file-new": True})
+        self.assertEqual(self.run_py("--validate").returncode, 0, "三项检查在基线上的结果应与声明一致")
+
+    def test_validate_rejects_misused_where(self) -> None:
+        """where 写错了会悄悄退回缺省目录，检查就看错了地方：只接受 root，且只用于文件检查。"""
+        self.make_scenario("bad-where", [], [{"id": "c1", "desc": "x", "kind": "file_matches", "where": "rooot", "path": "app/a.py", "pattern": "x"}])
+        self.make_scenario("where-on-other-kind", [], [{"id": "c1", "desc": "x", "kind": "changed_only", "where": "root", "paths": []}])
+        for name in ("bad-where", "where-on-other-kind"):
+            proc = self.run_py("--validate", "--only", name)
+            self.assertEqual(proc.returncode, 1, name + proc.stdout + proc.stderr)
+            self.assertIn("where", proc.stdout + proc.stderr, name)
 
     def test_committed_changes_are_still_seen(self) -> None:
         """代理自己提交之后，改动范围仍按基线提交计算。"""
