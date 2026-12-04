@@ -93,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.agents\skills\agent-
 
 规则里那句「会话开始先读 `.memory/MEMORY.md`」在 dsh 里没有被照做：2026-12 核对本机近 30 天的会话，工作目录带记忆索引且有用户轮次的 16 个会话，没有一个在第一轮读了它。规则是加载了的，会话的工作目录也就是项目根。dsh 把规则文件放进一条用户消息，排在首条用户消息之后，包装语是「适用时作为参考」；模型拿到任务就直接去搜仓库。这几个因素里哪一个起决定作用没有做对照，所以没有去改规则的措辞，而是让索引自己进上下文。
 
-setup 第 6 步在仓根建一条相对软链 `AGENTS.local.md -> .memory/MEMORY.md`，并让它被 git 忽略。dsh 默认把项目根到工作目录各级的 `AGENTS.local.md` 当本地 overlay 随规则一起加载，并跟随软链，索引于是出现在基线规则消息里，早于第一次模型请求。别的工具不受影响：Claude Code 与 Grok Build 的文档写明不读这个文件名，Codex、opencode、Antigravity CLI 的可执行文件里没有这个文件名。
+setup 第 6 步在仓根建一条相对软链 `AGENTS.local.md -> .memory/MEMORY.md`，并让它被 git 忽略。忽略规则写在仓库本地的 `.git/info/exclude`，不改入库的 `.gitignore`：这条软链只在本机有意义，而 `.gitignore` 在团队仓里是别人的文件；仓库已有规则能忽略它（如 `*.local.md`）时什么都不写。dsh 默认把项目根到工作目录各级的 `AGENTS.local.md` 当本地 overlay 随规则一起加载，并跟随软链，索引于是出现在基线规则消息里，早于第一次模型请求。别的工具不受影响：Claude Code 与 Grok Build 的文档写明不读这个文件名，Codex、opencode、Antigravity CLI 的可执行文件里没有这个文件名。
 
 - **为什么是软链**：副本在索引更新后就过期。目标写成相对路径，仓库换路径后仍有效，在 worktree 里按同一文本重建就指向那里的 `.memory`。Windows 建文件软链需要开发者模式或管理员权限，没有时不建、只告警，不退回复制。
 - **没走的两条路**：dsh 的钩子桥接插件 `@deepseek-ai/dsh-hooks-claude-code` 不随默认安装分发，要装进用户的全局 profile，配置是进程级的、不按项目发现，而且按它自己的说明，`SessionStart` 钩子脱离运行，给出的上下文可能赶不上第一次请求。加载候选的文件名不允许带路径分隔符，没法把 `.memory/MEMORY.md` 直接配成候选。

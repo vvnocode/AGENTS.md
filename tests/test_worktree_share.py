@@ -485,7 +485,7 @@ class WorktreeShareTest(unittest.TestCase):
             self.skipTest(f"本机无权建文件软链：{exc}")
         os.unlink(self.root / "probe.lnk")
         self.run_setup_on_root()
-        self.commit_all()                            # setup 往 .gitignore 追加的行入库；.memory 与 AGENTS.local.md 被忽略
+        self.commit_all()                            # setup 往 .gitignore 追加的行入库；AGENTS.local.md 由 .git/info/exclude 忽略
         wt = self.add_worktree("hookidx")
         link = wt / "AGENTS.local.md"
         self.assertTrue(link.is_symlink(), "钩子应在 worktree 里重建记忆索引入口")

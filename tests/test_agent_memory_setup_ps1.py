@@ -79,6 +79,7 @@ class SetupPs1Test(bash_tests.AgentMemorySetupTest):
         proc = self.run_ps(f"$env:WORKTREE_SHARE_NO_SYMLINK = '1'; & '{SETUP_PS1}'")
         self.assertFalse(os.path.lexists(self.repo / "AGENTS.local.md"), "建不了软链时不应留下任何形式的 AGENTS.local.md")
         self.assertNotIn("AGENTS.local.md", (self.repo / ".gitignore").read_text(encoding="utf-8"))
+        self.assertNotIn("AGENTS.local.md", self.exclude_lines())
         self.assertTrue(any("Developer Mode" in line for line in self.warning_lines(proc)), proc.stdout)
         self.assertIn(self.WARN_SUMMARY, proc.stdout)
         self.assertTrue((self.repo / ".codex" / "config.toml").is_file())
