@@ -16,10 +16,13 @@ Where the repo comes from is decided by where the script runs, same as install.s
 
 Entries (each tool's own convention, see the README support matrix):
   ~\.claude\CLAUDE.md, ~\.codex\AGENTS.md, ~\.gemini\GEMINI.md, ~\.config\opencode\AGENTS.md ($env:XDG_CONFIG_HOME
-  overrides ~\.config), $env:DSH_HOME\AGENTS.md (default ~\.dsh). Cursor's global User Rules live in its settings UI.
+  overrides ~\.config), $env:DSH_HOME\AGENTS.md (default ~\.dsh), $env:PI_CODING_AGENT_DIR\AGENTS.md
+  (default ~\.pi\agent). Cursor's global User Rules live in its settings UI.
 The skill skills\agent-memory-setup (per-repo wiring: one instruction file, one in-repo memory, the worktree sharing hook)
 is linked into the three global skill discovery roots ~\.agents\skills, ~\.claude\skills and ~\.codex\skills.
 A SessionStart hook running memory-sync is appended to ~\.claude\settings.json and ~\.codex\hooks.json (RULES_NO_HOOKS=1 skips it).
+pi has no command hooks: skills\agent-memory-setup\pi-extension is linked into its global extensions directory instead and
+loads the repo's memory index at session start (same RULES_NO_HOOKS=1 switch).
 
 File symbolic links on Windows need Developer Mode or admin rights. When creating one fails the file is copied instead and
 tagged with a trailing marker comment; rerunning this installer refreshes such copies after every update. A plain file
@@ -40,6 +43,7 @@ param()
     $RepoUrl = if ($env:RULES_REPO_URL) { $env:RULES_REPO_URL } else { 'https://github.com/vvnocode/AGENTS.md.git' }
     $ConfigHome = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $UserHome '.config' }
     $DshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $UserHome '.dsh' }
+    $PiAgentDir = if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } else { Join-Path (Join-Path $UserHome '.pi') 'agent' }
     $RepoDir = if ($env:RULES_REPO_DIR) { $env:RULES_REPO_DIR } else { Join-Path (Join-Path $UserHome '.vvnocode') 'rules' }
     $LegacyDir = Join-Path $ConfigHome 'vibe-coding-rules'   # early README location, migrated below
     $Entries = @(
@@ -47,7 +51,8 @@ param()
         (Join-Path (Join-Path $UserHome '.codex') 'AGENTS.md'),
         (Join-Path (Join-Path $UserHome '.gemini') 'GEMINI.md'),
         (Join-Path (Join-Path $ConfigHome 'opencode') 'AGENTS.md'),
-        (Join-Path $DshHome 'AGENTS.md')
+        (Join-Path $DshHome 'AGENTS.md'),
+        (Join-Path $PiAgentDir 'AGENTS.md')
     )
     $Marker = '<!-- copied by vvnocode/AGENTS.md install.ps1: do not edit, rerun the installer to refresh -->'
     $Utf8 = New-Object Text.UTF8Encoding $false
@@ -136,7 +141,7 @@ param()
         }
     }
     # -- Link the skill into the three global skill discovery roots --
-    #    ~/.agents/skills is the cross-tool convention (dsh, opencode, Cline ...); Claude and Codex only scan their own
+    #    ~/.agents/skills is the cross-tool convention (dsh, opencode, Pi, Cline ...); Claude and Codex only scan their own
     #    directory and never ~/.agents/skills, so all three are needed. agent-memory-setup used to live in the
     #    vvnocode/skills repo (merged into this repo on 2026-09-08): links into that repo's managed clone
     #    (~/.vvnocode/skills) or the even older XDG location (vvnocode-skills) are repointed here; others are only reported.
@@ -178,6 +183,25 @@ param()
         } else {
             New-DirLink $link $SkillSrc
             $SAdded++
+        }
+    }
+    # -- pi extension: put the current repo's memory index into the system prompt at session start --
+    #    pi was measured not to read .memory/MEMORY.md on its own although the rules say so, and it has no command hooks, so a
+    #    global extension does it (repos without .memory are unaffected). A directory is linked rather than a file: same
+    #    mounting as the skill, and a junction works where file links need a privilege. Anything already there is reported.
+    if ($env:RULES_NO_HOOKS -ne '1') {
+        $extSrc = Join-Path $SkillSrc 'pi-extension'
+        $extRoot = Join-Path $PiAgentDir 'extensions'
+        $link = Join-Path $extRoot 'agent-memory-setup'
+        New-Item -ItemType Directory -Force $extRoot | Out-Null
+        $item = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
+        if ($item -and $item.LinkType -and (Get-NormalizedPath ([string](@($item.Target)[0]))) -eq (Get-NormalizedPath $extSrc)) {
+            Write-Host "* pi extension already linked: $link"
+        } elseif ($item) {
+            Write-Host "! $link exists and is not a link to this repo, left unchanged: pi sessions will not start with the memory index"; $Warn++
+        } else {
+            New-DirLink $link $extSrc
+            Write-Host "* linked the pi extension: $link"
         }
     }
     # -- Global hooks: sync Codex memories into the current repo's .memory at session start --

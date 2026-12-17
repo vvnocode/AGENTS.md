@@ -19,12 +19,14 @@
 #   ~/.gemini/GEMINI.md                                Antigravity CLI（沿用 Gemini CLI 的入口）
 #   ${XDG_CONFIG_HOME:-~/.config}/opencode/AGENTS.md   OpenCode
 #   ${DSH_HOME:-~/.dsh}/AGENTS.md                      DeepSeek Harness
+#   ${PI_CODING_AGENT_DIR:-~/.pi/agent}/AGENTS.md      Pi
 # Cursor 的全局 User Rules 只能在设置界面粘贴，不在此列。
 #
 # 同时把本仓 skills/agent-memory-setup（单仓接线：一份指令、一份仓内记忆、worktree 共享钩子）软链到三处全局 Skill 发现根：
 #   ~/.agents/skills、~/.claude/skills、~/.codex/skills
 #   再向 ~/.claude/settings.json 与 ~/.codex/hooks.json 各追加一条 SessionStart 钩子（memory-sync），RULES_NO_HOOKS=1 跳过；
 #   ~/.codex/config.toml 里弃用的 [features] codex_hooks 改名为 hooks（值不变），hooks = false 只告警
+# pi 没有命令钩子，改为把 skills/agent-memory-setup/pi-extension 链到它的全局扩展目录，会话开始时载入记忆索引；同样受 RULES_NO_HOOKS=1 控制
 set -euo pipefail
 
 # 整个脚本体包进 main：curl | bash 时 bash 边读边执行，包成函数后必须读完整个脚本才开始执行，下载中断不会执行半截脚本。
@@ -40,6 +42,7 @@ main() {
         "$HOME/.gemini/GEMINI.md"
         "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/AGENTS.md"
         "${DSH_HOME:-$HOME/.dsh}/AGENTS.md"
+        "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/AGENTS.md"
     )
     ADDED=0; KEPT=0; MOVED=0; WARN=0
 
@@ -96,7 +99,7 @@ main() {
         fi
     done
     # ── 软链 skill 到三处全局 Skill 发现根 ──
-    # ~/.agents/skills 是跨工具约定俗成位（dsh、opencode、Cline 等直接读，Antigravity CLI 1.5.16 实测也读、官方未列）；Claude 与 Codex 只认自己的目录、不扫它，三处缺一不可。
+    # ~/.agents/skills 是跨工具约定俗成位（dsh、opencode、Pi、Cline 等直接读，Antigravity CLI 1.5.16 实测也读、官方未列）；Claude 与 Codex 只认自己的目录、不扫它，三处缺一不可。
     # agent-memory-setup 原在 vvnocode/skills 仓，2026-09-08 并入本仓：指向旧托管位置（~/.vvnocode/skills）
     # 或更早的 XDG 位置（vvnocode-skills）的链接重指到本仓；指向别处的只告警。
     SKILL_SRC="$REPO/skills/agent-memory-setup"
@@ -121,6 +124,21 @@ main() {
             ln -s "$SKILL_SRC" "$link"; S_ADDED=$((S_ADDED+1))
         fi
     done
+    # ── pi 扩展：会话开始把当前仓库的记忆索引放进系统提示 ──
+    # pi 实测不照规则去读 .memory/MEMORY.md，又没有命令钩子，所以用全局扩展补上（没有 .memory 的仓库不受影响）。
+    # 链目录而不是链文件：与 skill 同一种挂法，Windows 上没有软链权限时也能用目录联接。已有同名的东西只告警。
+    if [ "${RULES_NO_HOOKS:-0}" != "1" ]; then
+        link="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/extensions/agent-memory-setup"
+        mkdir -p "$(dirname "$link")"
+        if [ -L "$link" ] && [ "$(readlink "$link")" = "$SKILL_SRC/pi-extension" ]; then
+            echo "· pi 扩展已就位：$link"
+        elif [ -L "$link" ] || [ -e "$link" ]; then
+            echo "⚠ $link 已存在且不是指向本仓的链接，未改动：pi 会话开头不会自动带上记忆索引"; WARN=$((WARN+1))
+        else
+            ln -s "$SKILL_SRC/pi-extension" "$link"
+            echo "· 已链 pi 扩展：$link"
+        fi
+    fi
     # ── 全局钩子：会话开始把 Codex 记忆同步进当前仓库的 .memory ──
     # Claude Code 与 Codex 都有 SessionStart 事件、都以会话目录为 cwd 运行 command 钩子，所以命令不带参数，脚本按 cwd 找仓库。
     # 命令走 ~/.agents/skills 的稳定路径（$HOME 在安装时展开，Codex 的信任提示里显示的就是最终命令）。

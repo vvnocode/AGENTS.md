@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agent-memory-setup：让 Claude Code / Codex / dsh / opencode 在同一仓库共用一份指令（AGENTS.md）与一份仓内记忆（.memory/）。
+# agent-memory-setup：让 Claude Code / Codex / dsh / opencode / pi 在同一仓库共用一份指令（AGENTS.md）与一份仓内记忆（.memory/）。
 #
 # 用法见 --help。不需要 clone 本仓，可直接 curl | bash 执行；也可从已安装的 skill 目录运行。
 set -euo pipefail
@@ -46,7 +46,7 @@ warn() { echo "⚠ $*"; WARN=$((WARN + 1)); }
 echo "═══ agent-memory-setup：$ROOT ═══"
 
 # ── 1) 指令合一：AGENTS.md 为正本，CLAUDE.md 只含一行 @AGENTS.md 引用 ──
-# Claude Code 有 CLAUDE.md 时只读它（v2.1.277 起没有 CLAUDE.md / CLAUDE.local.md 才直接读 AGENTS.md）；Codex / dsh / opencode 读 AGENTS.md。
+# Claude Code 有 CLAUDE.md 时只读它（v2.1.277 起没有 CLAUDE.md / CLAUDE.local.md 才直接读 AGENTS.md）；Codex / dsh / opencode / pi 读 AGENTS.md。
 # 两份都要有、且必须是同一份：引用行对新旧版本都生效，也不受日后添加 CLAUDE.local.md 影响。
 # 用引用行而不是软链：不需要任何权限，检出到 Windows 也有效；软链入库后在 Windows 默认 core.symlinks=false 下
 # 会变成只含 "AGENTS.md" 四个字的文本文件。旧做法留下的软链在这里自动改为引用行。
@@ -219,7 +219,7 @@ if [ -L "$INDEX_LINK" ] && [ "$(readlink "$INDEX_LINK")" = "$INDEX_TARGET" ] \
     ok "已在 $EXCLUDE 追加 $INDEX_LINK"
 fi
 
-# ── 7) AGENTS.md 写死记忆规则（仅 --with-rule）：没有全局规则时，这是 Codex / dsh / opencode 侧唯一的约束手段 ──
+# ── 7) AGENTS.md 写死记忆规则（仅 --with-rule）：没有全局规则时，这是 Codex / dsh / opencode / pi 侧唯一的约束手段 ──
 # Claude 的记忆格式与「先读索引」由它自己的系统提示注入，别的工具没有这一层，只能靠规则文件——全局的或仓内的。
 if [ "$WRITE_RULE" -eq 0 ]; then
     ok "未传 --with-rule：不改 AGENTS.md（读写规则由全局规则仓承担）"
@@ -294,7 +294,7 @@ if [ -f "$PROBE" ]; then
 else
     echo "Codex ：确认 trusted 后运行 curl -fsSL $RAW_BASE/codex-effective-config.py | python3 - \"$ROOT\""
 fi
-echo "dsh / opencode：在本目录开会话，问同一问题；它们读 AGENTS.md，答得出即生效"
+echo "dsh / opencode / pi：在本目录开会话，问同一问题；它们读 AGENTS.md，答得出即生效"
 GLOBAL_CODEX_CFG="${CODEX_HOME:-$HOME/.codex}/config.toml"
 if [ ! -f "$GLOBAL_CODEX_CFG" ] || ! grep -qE '^[[:space:]]*memories[[:space:]]*=[[:space:]]*true' "$GLOBAL_CODEX_CFG"; then
     echo "Codex 记忆：全局 $GLOBAL_CODEX_CFG 未见 [features] memories = true——Codex Memories 默认关闭（EEA / 英国 / 瑞士不可用），开启后 memory-sync 才有内容；本脚本不代开"
