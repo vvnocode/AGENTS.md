@@ -19,7 +19,7 @@ Same contract as worktree-share.sh (read its header for the rationale):
     they keep being copied as files.
   - only items that exist in the main worktree, are untracked and are gitignored get shared; untracked-but-not-ignored
     items count as pending commits and are only reported.
-  - tool config directories (.claude / .codex / .agents / .gemini / .opencode / .cursor) are listed as whole directories:
+  - tool config directories (.claude / .codex / .agents / .gemini / .opencode / .cursor / .pi) are listed as whole directories:
     a fully ignored one becomes one directory link (commands, hooks, skills, settings all visible through it); one that
     holds tracked files, or is not ignored itself, is expanded into its ignored children (repos/.gitkeep works the same).
   - a list entry may carry a wildcard (.env.*); it is expanded in the main worktree, each match handled as above.
@@ -50,7 +50,7 @@ $Utf8 = New-Object Text.UTF8Encoding $false
 $IsWin = $env:OS -eq 'Windows_NT'
 
 $Builtin = @('CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.mcp.json', 'opencode.json', '.env', '.env.*',
-             '.memory', '.claude', '.codex', '.agents', '.gemini', '.opencode', '.cursor')
+             '.memory', '.claude', '.codex', '.agents', '.gemini', '.opencode', '.cursor', '.pi')
 $Never = @('.claude/settings.local.json', '.claude/worktrees')
 # The memory-index entry setup creates (step 6): link name and link text. The text is relative, so in whichever worktree
 # the link lives it points at that worktree's .memory. Compared with the separators normalised to /
@@ -58,7 +58,7 @@ $IndexLink = 'AGENTS.local.md'
 $IndexTarget = '.memory/MEMORY.md'
 # Directories whose own files may be copied one by one when a directory link cannot be created (static tool config).
 # .memory (single writer) and skills trees are NOT in this list: file-by-file copies of those would diverge.
-$CopyFallback = @('.claude', '.codex', '.agents', '.gemini', '.opencode', '.cursor')
+$CopyFallback = @('.claude', '.codex', '.agents', '.gemini', '.opencode', '.cursor', '.pi')
 $Conf = '.worktree-share'
 $ExcludeMark = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('IyBhZ2VudC1tZW1vcnktc2V0dXDvvJp3b3JrdHJlZSDlhbHkuqvpobk='))
 $script:New = 0; $script:Kept = 0; $script:Warn = 0

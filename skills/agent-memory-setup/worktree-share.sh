@@ -12,7 +12,7 @@
 #   worktree 里读得到 .memory/MEMORY.md 时按同一文本重建软链，读不到就不建。不复制，是因为索引的副本一更新就过期；
 #   只认这一条，是因为别的相对软链目标未必在 worktree 里，那些照旧按文件复制。
 # - 只共享「根工作区有、未入库、已被忽略」的项；未入库也未忽略的视为待提交，只告警不共享。
-# - 工具配置目录（.claude / .codex / .agents / .gemini / .opencode / .cursor）按整目录列入清单：整目录被忽略就整目录软链，
+# - 工具配置目录（.claude / .codex / .agents / .gemini / .opencode / .cursor / .pi）按整目录列入清单：整目录被忽略就整目录软链，
 #   其下 commands、hooks、skills、settings 一并可见；目录含入库文件（如 .claude/skills 入库）或目录本身未被忽略（只有
 #   其下某些项被忽略）时，展开为其下被忽略的条目逐条共享。repos/.gitkeep 入库、其下克隆被忽略的情形同理。
 # - 清单项可带通配（.env.*）：在根工作区展开后逐项按上面规则处理。
@@ -34,7 +34,7 @@
 # 兼容 macOS 自带 bash 3.2：不用 mapfile、关联数组、${var,,}。
 set -euo pipefail
 
-BUILTIN="CLAUDE.md AGENTS.md GEMINI.md .mcp.json opencode.json .env .env.* .memory .claude .codex .agents .gemini .opencode .cursor"
+BUILTIN="CLAUDE.md AGENTS.md GEMINI.md .mcp.json opencode.json .env .env.* .memory .claude .codex .agents .gemini .opencode .cursor .pi"
 NEVER=".claude/settings.local.json .claude/worktrees"
 # setup 第 6 步建的记忆索引入口：链接名与链接文本（相对路径，在哪个工作区里就指向哪个工作区的 .memory）
 INDEX_LINK="AGENTS.local.md"

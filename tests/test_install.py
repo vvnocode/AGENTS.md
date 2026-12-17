@@ -2,7 +2,7 @@
 """install.sh 的离线回归测试：HOME 与托管仓目录都指向临时目录，远端用本地 file:// 仓库代替 GitHub，不联网、不触碰用户主目录。
 
 覆盖：
-- 管道运行（curl | bash）：脚本不在磁盘上、cwd 在仓库之外，自行 clone 到 RULES_REPO_DIR，再把五个用户级入口软链到 AGENTS.md
+- 管道运行（curl | bash）：脚本不在磁盘上、cwd 在仓库之外，自行 clone 到 RULES_REPO_DIR，再把六个用户级入口软链到 AGENTS.md
 - 重跑：托管副本 git pull 拿到新规则，软链原样不动、读到新内容
 - 在本仓 clone 内直接运行：不 clone、不建托管副本，软链直接指向本仓
 - 入口已是普通文件：只告警不覆盖（用户须手动合并）
@@ -22,8 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / "install.sh"
 INSTALL_PS1 = ROOT / "install.ps1"
-# 五个用户级规则入口，相对 HOME（XDG_CONFIG_HOME 与 DSH_HOME 在测试环境里固定指到 HOME 下）
-ENTRIES = (".claude/CLAUDE.md", ".codex/AGENTS.md", ".gemini/GEMINI.md", ".config/opencode/AGENTS.md", ".dsh/AGENTS.md")
+# 六个用户级规则入口，相对 HOME（XDG_CONFIG_HOME、DSH_HOME 与 PI_CODING_AGENT_DIR 在测试环境里固定指到 HOME 下）
+ENTRIES = (".claude/CLAUDE.md", ".codex/AGENTS.md", ".gemini/GEMINI.md", ".config/opencode/AGENTS.md", ".dsh/AGENTS.md",
+           ".pi/agent/AGENTS.md")
 # 三处全局 Skill 发现根，相对 HOME；agent-memory-setup 软链到每一处
 SKILL_ROOTS = (".agents/skills", ".claude/skills", ".codex/skills")
 GIT_CONFIG = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "core.autocrlf=false"]
@@ -73,6 +74,9 @@ class InstallTest(unittest.TestCase):
         skill = self.origin / "skills" / "agent-memory-setup"
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text("---\nname: agent-memory-setup\n---\n", encoding="utf-8")
+        # 以及 pi 扩展目录：install 把它链到 pi 的全局扩展目录
+        (skill / "pi-extension").mkdir()
+        (skill / "pi-extension" / "index.ts").write_text("export default function () {}\n", encoding="utf-8")
         self.commit("init")
 
     def commit(self, msg: str) -> None:
@@ -87,6 +91,7 @@ class InstallTest(unittest.TestCase):
             "USERPROFILE": str(self.home),
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "DSH_HOME": str(self.home / ".dsh"),
+            "PI_CODING_AGENT_DIR": str(self.home / ".pi" / "agent"),
             "RULES_REPO_URL": self.origin.as_uri(),
             "RULES_REPO_DIR": str(self.src),
         }
@@ -162,7 +167,31 @@ class InstallTest(unittest.TestCase):
         self.run_piped({**self.env(), "RULES_NO_HOOKS": "1"})
         self.assertFalse(self.claude_settings().exists())
         self.assertFalse(self.codex_hooks().exists())
+        self.assertFalse(os.path.lexists(self.pi_extension()), "pi 扩展与钩子同一个开关")
         self.assertEqual(self.codex_config().read_text(encoding="utf-8"), "[features]\ncodex_hooks = true\n", "开关迁移随钩子一起跳过")
+
+    # ── pi 扩展：pi 没有命令钩子，记忆索引靠全局扩展在会话开始时放进系统提示 ──
+    def pi_extension(self) -> Path:
+        return self.home / ".pi" / "agent" / "extensions" / "agent-memory-setup"
+
+    def test_pi_extension_is_linked_and_idempotent(self) -> None:
+        self.make_origin()
+        self.run_piped()
+        proc = self.run_piped()
+        target = self.src / "skills" / "agent-memory-setup" / "pi-extension"
+        self.assertEqual(os.path.normcase(link_target(self.pi_extension()) or ""), os.path.normcase(str(target)))
+        self.assertTrue((self.pi_extension() / "index.ts").is_file())
+        self.assertNotIn(self.WARN_MARK, proc.stdout, proc.stdout)
+
+    def test_existing_pi_extension_dir_is_kept(self) -> None:
+        """同名位置已有用户自己的目录：不覆盖，告警。"""
+        self.make_origin()
+        self.pi_extension().mkdir(parents=True)
+        (self.pi_extension() / "index.ts").write_text("mine\n", encoding="utf-8")
+        proc = self.run_piped()
+        self.assertIsNone(link_target(self.pi_extension()))
+        self.assertEqual((self.pi_extension() / "index.ts").read_text(encoding="utf-8"), "mine\n")
+        self.assertIn(self.WARN_MARK, proc.stdout)
 
     # ── Codex 钩子开关：hooks 默认开启，codex_hooks 是弃用别名 ──
     def codex_config(self) -> Path:
@@ -225,6 +254,16 @@ class InstallTest(unittest.TestCase):
         self.assert_linked(self.src / "AGENTS.md")
         self.assertEqual(self.entry(".claude/CLAUDE.md").read_text(encoding="utf-8"), "# rules v1\n")
         self.assertEqual(list(self.elsewhere.iterdir()), [])
+
+    def test_pi_agent_dir_default_and_override(self) -> None:
+        """pi 的入口跟随 PI_CODING_AGENT_DIR（pi 自己用它改配置目录）；没设时落在 ~/.pi/agent。"""
+        self.make_origin()
+        env = self.env()
+        env.pop("PI_CODING_AGENT_DIR")
+        self.run_piped(env)
+        self.assert_linked(self.src / "AGENTS.md", entries=(".pi/agent/AGENTS.md",))
+        self.run_piped({**self.env(), "PI_CODING_AGENT_DIR": str(self.home / "pi-elsewhere")})
+        self.assert_linked(self.src / "AGENTS.md", entries=("pi-elsewhere/AGENTS.md",))
 
     def test_rerun_pulls_update(self) -> None:
         self.make_origin()

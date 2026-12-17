@@ -1,6 +1,6 @@
 <#
 vvnocode/AGENTS.md agent-memory-setup setup.ps1 -- Windows counterpart of setup.sh.
-Lets Claude Code / Codex / dsh / opencode share one instruction file (AGENTS.md) and one in-repo memory (.memory/) in a repo.
+Lets Claude Code / Codex / dsh / opencode / pi share one instruction file (AGENTS.md) and one in-repo memory (.memory/) in a repo.
 
 Usage:  setup.ps1 [RepoPath] [-WithRule]        (the setup.sh spelling --with-rule is accepted as well)
   RepoPath   defaults to the git repository that contains the current directory
@@ -105,7 +105,7 @@ cannot settle (AGENTS.md and CLAUDE.md both plain files with different content) 
     try {
         # -- 1) One instruction file: AGENTS.md is the source, CLAUDE.md holds a single import line @AGENTS.md --
         #    Claude Code reads CLAUDE.md when one exists (since v2.1.277 it reads AGENTS.md directly only when there is no
-        #    CLAUDE.md / CLAUDE.local.md); Codex / dsh / opencode read AGENTS.md. The import line works on every version
+        #    CLAUDE.md / CLAUDE.local.md); Codex / dsh / opencode / pi read AGENTS.md. The import line works on every version
         #    and keeps working if a CLAUDE.local.md is added later. An import line instead of a symlink
         #    needs no privilege and survives a checkout on any platform. Links left by the old approach are migrated here.
         $ImportLine = '@AGENTS.md'
@@ -292,7 +292,7 @@ cannot settle (AGENTS.md and CLAUDE.md both plain files with different content) 
         }
 
         # -- 7) Memory rules inside AGENTS.md (only with -WithRule): without a global rule set this is the only lever for
-        #    Codex / dsh / opencode, whose read/write behaviour comes solely from rule files --
+        #    Codex / dsh / opencode / pi, whose read/write behaviour comes solely from rule files --
         $agentsNow = Get-Item -LiteralPath 'AGENTS.md' -Force -ErrorAction SilentlyContinue
         if (-not $WithRule) {
             Ok 'no -WithRule: AGENTS.md left alone (the memory read/write rules come from the global rule set)'
@@ -383,7 +383,7 @@ cannot settle (AGENTS.md and CLAUDE.md both plain files with different content) 
     } else {
         Write-Host "Codex: once trusted, run: irm $RawBase/codex-effective-config.py -OutFile `"`$env:TEMP\codex-effective-config.py`"; python `"`$env:TEMP\codex-effective-config.py`" `"$Root`""
     }
-    Write-Host 'dsh / opencode: open a session here and ask the same question; they read AGENTS.md'
+    Write-Host 'dsh / opencode / pi: open a session here and ask the same question; they read AGENTS.md'
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $userHome '.codex' }
     $globalCfg = Join-Path $codexHome 'config.toml'
     $featureOn = (Test-Path -LiteralPath $globalCfg -PathType Leaf) -and ((Read-File $globalCfg) -match '(?m)^\s*memories\s*=\s*true')

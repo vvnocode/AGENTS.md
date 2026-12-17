@@ -1,6 +1,6 @@
 # AGENTS.md：跨工具 AI 编程协作规范
 
-一份可移植、可审查、可版本控制的 AI 编程协作规范。以单一 Markdown 文件为规则源，通过符号链接或项目级入口复用于 Claude Code、Codex、Antigravity CLI（原 Gemini CLI）、OpenCode、Cursor、DeepSeek Harness、Grok Build 等工具。
+一份可移植、可审查、可版本控制的 AI 编程协作规范。以单一 Markdown 文件为规则源，通过符号链接或项目级入口复用于 Claude Code、Codex、Antigravity CLI（原 Gemini CLI）、OpenCode、Cursor、DeepSeek Harness、Pi、Grok Build 等工具。
 
 [快速开始](#快速开始) · [支持矩阵](#支持矩阵) · [接线一个仓库](#接线一个仓库) · [两件套](#两件套) · [项目级接入](#项目级接入) · [更新](#更新规则) · [参与贡献](#参与贡献) · [许可](#许可)
 
@@ -14,7 +14,7 @@
 - **隐私可控**：仓库版本不包含个人路径、所在地、凭据或内部地址。
 - **按项目覆盖**：通用规则作为默认值，具体项目仍可提供更精确的本地约束。
 
-正文文件名取跨工具约定的 `AGENTS.md`（Codex、OpenCode、Cursor、DeepSeek Harness 都读它），而不是某一家的 `CLAUDE.md`；Claude Code 通过软链到 `~/.claude/CLAUDE.md` 读同一份。仓库 2026-09-08 由 `vvnocode/claude.md` 改名而来。
+正文文件名取跨工具约定的 `AGENTS.md`（Codex、OpenCode、Cursor、DeepSeek Harness、Pi 都读它），而不是某一家的 `CLAUDE.md`；Claude Code 通过软链到 `~/.claude/CLAUDE.md` 读同一份。仓库 2026-09-08 由 `vvnocode/claude.md` 改名而来。
 
 这不是提示词合集，也不绑定某个模型。它关注的是长期稳定的工程行为：先理解再修改、控制变更范围、用证据验证结果、明确分支与交付流程。
 
@@ -45,6 +45,7 @@
 | Antigravity CLI（接替 Gemini CLI） | `~/.gemini/GEMINI.md` | `./GEMINI.md` 或 `./AGENTS.md` | `~/.gemini/config/skills/`；CLI 另读 `~/.gemini/antigravity-cli/skills/` 与 `~/.gemini/skills/`；1.5.16 实测也扫 `~/.agents/skills/`（官方未列） | [Rules](https://antigravity.google/docs/rules)、[Skills](https://antigravity.google/docs/skills) |
 | OpenCode | `~/.config/opencode/AGENTS.md` | `./AGENTS.md` | `~/.config/opencode/skills/`，也扫 `~/.claude/skills/` 与 `~/.agents/skills/` | [Rules](https://opencode.ai/docs/en/rules/) |
 | DeepSeek Harness | `$DSH_HOME/AGENTS.md`，默认 `~/.dsh/AGENTS.md` | `./AGENTS.md` 或 `./CLAUDE.md` | `~/.agents/skills/` | [Agent instructions](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/context/agent-instructions/README.md) |
+| Pi | `$PI_CODING_AGENT_DIR/AGENTS.md`，默认 `~/.pi/agent/AGENTS.md` | `./AGENTS.md`，没有时读 `./CLAUDE.md`；从工作目录逐级向上累加，不需要项目信任 | `~/.agents/skills/`、`~/.pi/agent/skills/` | [Configuration](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/configuration.md)、[Skills](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md) |
 | Grok Build | `$GROK_HOME/AGENTS.md`，默认 `~/.grok/AGENTS.md`；Claude 兼容扫描默认开启，也读 `~/.claude/CLAUDE.md`（2.0.9 实测） | `./AGENTS.md` 与 `./CLAUDE.md` 都读，文件夹要先被信任（2.0.9 实测） | `~/.grok/skills/`，也扫 `~/.agents/skills/` 与 `~/.claude/skills/`（2.0.9 实测）；`~/.cursor/skills/` 文档有列，待核验 | [AGENTS.md](https://docs.grok.com/build/features/project-rules)、[Skills](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
 | Cursor | 设置中的 User Rules | `./AGENTS.md` 或 `.cursor/rules/` | 待核验 | [Rules](https://cursor.com/docs/rules) |
 
@@ -58,7 +59,7 @@ Grok Build 不需要单独的入口，安装脚本也不为它建：它的 Claud
 
 ## 快速开始
 
-一条命令把仓库 clone 到 `~/.vvnocode/rules`，把 `AGENTS.md` 软链到各工具的用户级规则入口（Claude Code、Codex、Gemini CLI / Antigravity CLI、OpenCode、DeepSeek Harness），并把 `skills/agent-memory-setup` 软链到三处全局 Skill 发现根。幂等：重跑即更新，已存在的目标只告警不覆盖。
+一条命令把仓库 clone 到 `~/.vvnocode/rules`，把 `AGENTS.md` 软链到各工具的用户级规则入口（Claude Code、Codex、Gemini CLI / Antigravity CLI、OpenCode、DeepSeek Harness、Pi），并把 `skills/agent-memory-setup` 软链到三处全局 Skill 发现根。幂等：重跑即更新，已存在的目标只告警不覆盖。
 
 **macOS / Linux**：
 
@@ -80,14 +81,15 @@ Windows 建文件软链需要开发者模式或管理员权限；没有时脚本
 - 入口已是你自己的规则文件，或指向别处的链接：只告警不动。先把自己的规则并入，再手动换成链接。
 - 在本仓 clone 内运行 `./install.sh`（Windows `powershell -ExecutionPolicy Bypass -File .\install.ps1`）：软链直接指向该 clone，不联网、不建托管副本，开发用。
 - 向 `~/.claude/settings.json` 与 `~/.codex/hooks.json` 各追加一条 `SessionStart` 钩子：会话开始把 Codex 记忆里属于当前仓库的部分同步进仓内 `.memory/`（未接线的仓库静默跳过）。追加前打印内容，`RULES_NO_HOOKS=1` 跳过。Codex 钩子默认开启，`~/.codex/config.toml` 里弃用的 `[features] codex_hooks` 会被改成 `hooks`（值不变，写了 `false` 只告警）；Codex 每条钩子都要人工信任：首次启动按提示在 Codex 里执行 `/hooks` 信任这条定义，之后 `codex exec "ok"` 打印 `hook: SessionStart` 即生效。Claude Code 的用户级钩子不需批准。
-- 卸载：删掉各入口的软链、两处钩子里的 memory-sync 条目，再删 `~/.vvnocode/rules`。
+- 把 `skills/agent-memory-setup/pi-extension` 链到 `~/.pi/agent/extensions/agent-memory-setup`：pi 实测不会照规则去读仓内记忆索引，这个只读文件的扩展在会话开始时把 `.memory/MEMORY.md` 放进系统提示，没有 `.memory/` 的仓库不受影响。同样由 `RULES_NO_HOOKS=1` 跳过。
+- 卸载：删掉各入口的软链、`~/.pi/agent/extensions/agent-memory-setup`、两处钩子里的 memory-sync 条目，再删 `~/.vvnocode/rules`。
 - 脚本纯 ASCII、提示为英文：Windows PowerShell 5.1 的 `irm` 不去 BOM，`-File` 又按本地代码页解码，两条路径同时成立只有纯 ASCII 一种写法。
 
 Cursor 的全局 User Rules 通过设置界面维护，不是稳定的文件挂载入口。需要全局使用时，可将规则正文加入 Cursor User Rules；需要跟随项目版本控制时，使用下方的项目级接入方式。
 
 ## 接线一个仓库
 
-全局规则装好后，让某个仓库里的 Claude Code、Codex、dsh、OpenCode 共用一份指令（`AGENTS.md`，`CLAUDE.md` 只含一行 `@AGENTS.md`）与一份仓内记忆（`.memory/`），在仓库目录下执行：
+全局规则装好后，让某个仓库里的 Claude Code、Codex、dsh、OpenCode、Pi 共用一份指令（`AGENTS.md`，`CLAUDE.md` 只含一行 `@AGENTS.md`）与一份仓内记忆（`.memory/`），在仓库目录下执行：
 
 ```bash
 ~/.vvnocode/rules/skills/agent-memory-setup/setup.sh [仓库路径]
@@ -99,7 +101,7 @@ Windows：
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.vvnocode\rules\skills\agent-memory-setup\setup.ps1" [仓库路径]
 ```
 
-脚本同时装一个 `post-checkout` 钩子：之后不管用 `git worktree add`、Claude Code 的 `--worktree` 还是别的工具建 worktree，根工作区被 gitignore 的本机资产（规则文件、`.memory`、`.claude` / `.codex` / `.agents` / `.gemini` / `.opencode` / `.cursor` 整目录或其下被忽略的项、`.mcp.json`、`opencode.json`、`.env` 与 `.env.*`）都会自动共享进去，worktree 里的会话与根工作区效果一致。文件复制、目录软链（Windows 需开发者模式或管理员权限才能建目录符号链接，没有时目录项不共享只告警；不退回目录联接，因为 `git worktree remove` 会穿过联接删掉根工作区的内容）；仓根放 `.worktree-share` 可增删共享项。接线前建的 worktree 手动跑一次 `worktree-share.sh link <worktree路径>`。Codex 自带记忆不关闭，属于该仓的部分由 `memory-sync` 同步为 `.memory/` 下与 Claude 自动记忆同形的条目。dsh 实测不会照规则在会话开头去读记忆索引，脚本另在仓根建一条被忽略的软链 `AGENTS.local.md -> .memory/MEMORY.md`，索引随规则一起进它的上下文，worktree 里由同一个钩子重建；2026-12 之前接线的仓库重跑一次脚本补上。参数、验证方式与各工具的坑见 [skills/agent-memory-setup](./skills/agent-memory-setup/SKILL.md)。
+脚本同时装一个 `post-checkout` 钩子：之后不管用 `git worktree add`、Claude Code 的 `--worktree` 还是别的工具建 worktree，根工作区被 gitignore 的本机资产（规则文件、`.memory`、`.claude` / `.codex` / `.agents` / `.gemini` / `.opencode` / `.cursor` / `.pi` 整目录或其下被忽略的项、`.mcp.json`、`opencode.json`、`.env` 与 `.env.*`）都会自动共享进去，worktree 里的会话与根工作区效果一致。文件复制、目录软链（Windows 需开发者模式或管理员权限才能建目录符号链接，没有时目录项不共享只告警；不退回目录联接，因为 `git worktree remove` 会穿过联接删掉根工作区的内容）；仓根放 `.worktree-share` 可增删共享项。接线前建的 worktree 手动跑一次 `worktree-share.sh link <worktree路径>`。Codex 自带记忆不关闭，属于该仓的部分由 `memory-sync` 同步为 `.memory/` 下与 Claude 自动记忆同形的条目。dsh 实测不会照规则在会话开头去读记忆索引，脚本另在仓根建一条被忽略的软链 `AGENTS.local.md -> .memory/MEMORY.md`，索引随规则一起进它的上下文，worktree 里由同一个钩子重建；2026-12 之前接线的仓库重跑一次脚本补上。参数、验证方式与各工具的坑见 [skills/agent-memory-setup](./skills/agent-memory-setup/SKILL.md)。
 
 ## 两件套
 
@@ -125,7 +127,7 @@ PROJECT_ROOT="/path/to/project"
 
 # 只创建本机实际使用的入口，不覆盖已有项目规则，也不要提交这些绝对路径链接。
 ln -s "$RULES_FILE" "$PROJECT_ROOT/CLAUDE.md"  # Claude Code
-ln -s "$RULES_FILE" "$PROJECT_ROOT/AGENTS.md"  # Codex、OpenCode、Cursor、DeepSeek Harness
+ln -s "$RULES_FILE" "$PROJECT_ROOT/AGENTS.md"  # Codex、OpenCode、Cursor、DeepSeek Harness、Pi
 ln -s "$RULES_FILE" "$PROJECT_ROOT/GEMINI.md"  # Gemini CLI、Antigravity CLI
 ```
 
@@ -140,7 +142,7 @@ ln -s "$RULES_FILE" "$PROJECT_ROOT/GEMINI.md"  # Gemini CLI、Antigravity CLI
 
 如果项目已有规则文件，更稳妥的方式是摘取本仓库中的通用章节，或在工具支持导入语法时显式引用，而不是替换整个文件。
 
-记忆与指令是两回事：规则文件只约束「仓内 `.memory/` 存在时怎么读写」，不负责搭建。让 Claude Code、Codex、dsh、OpenCode 在同一仓库共用一份 `AGENTS.md` 与一份仓内记忆的接法（引用行、`autoMemoryDirectory`、Codex 记忆同步、信任门禁、worktree 共享钩子），见本仓 [skills/agent-memory-setup](./skills/agent-memory-setup/SKILL.md)，一键脚本见上文「接线一个仓库」。
+记忆与指令是两回事：规则文件只约束「仓内 `.memory/` 存在时怎么读写」，不负责搭建。让 Claude Code、Codex、dsh、OpenCode、Pi 在同一仓库共用一份 `AGENTS.md` 与一份仓内记忆的接法（引用行、`autoMemoryDirectory`、Codex 记忆同步、信任门禁、worktree 共享钩子），见本仓 [skills/agent-memory-setup](./skills/agent-memory-setup/SKILL.md)，一键脚本见上文「接线一个仓库」。
 
 ## 更新规则
 
@@ -179,11 +181,11 @@ git -C "$RULES_HOME" merge --ff-only origin/main
 ├── LICENSE      # CC0 1.0 Universal 完整法律文本
 ├── README.md    # 安装、兼容性、维护和贡献说明
 ├── skills/
-│   └── agent-memory-setup/   # 单仓接线 skill：setup.sh/.ps1、worktree-share.sh/.ps1、post-checkout 钩子模板、Codex 探针
+│   └── agent-memory-setup/   # 单仓接线 skill：setup.sh/.ps1、worktree-share.sh/.ps1、post-checkout 钩子模板、pi 扩展、Codex 探针
 └── tests/       # 安装、接线、worktree 共享脚本与回归集运行器的离线契约测试：python3 -m unittest discover -s tests
 ```
 
-`.ps1` 测试需要 `pwsh`（或 Windows PowerShell），没有则自动跳过；三个 Windows 专属用例（钩子端到端、已有联接只告警、删 worktree 不伤根工作区）只在 Windows 上运行。Windows 上 `.sh` 套件整体跳过（`.sh` 不是 Windows 的支持路径）。
+`.ps1` 测试需要 `pwsh`（或 Windows PowerShell），pi 扩展的测试需要能直接加载 `.ts` 的 `node`（22.18 起），没有则自动跳过；三个 Windows 专属用例（钩子端到端、已有联接只告警、删 worktree 不伤根工作区）只在 Windows 上运行。Windows 上 `.sh` 套件整体跳过（`.sh` 不是 Windows 的支持路径）。
 
 无需额外维护 changelog 文档。历史变更由 Git 提交记录保存；长期有效的安装方式和兼容性结论维护在本 README 中。
 

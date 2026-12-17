@@ -3,7 +3,7 @@
 
 覆盖：
 - 根工作区被忽略的项：文件成副本、目录成软链，worktree 内 git status 为空
-- 工具配置目录（.claude / .codex / .agents / .gemini / .opencode / .cursor）整体被忽略时整目录软链，其下 commands、hooks、settings.local.json 全部经链接可见
+- 工具配置目录（.claude / .codex / .agents / .gemini / .opencode / .cursor / .pi）整体被忽略时整目录软链，其下 commands、hooks、settings.local.json 全部经链接可见
 - 目录只有部分被忽略（如 .claude/skills 入库、.claude/commands 被忽略）：展开为其下被忽略的条目逐条共享
 - .claude/settings.local.json 与 .claude/worktrees 在展开时静默跳过；写进 .worktree-share 显式要求时不共享并告警
 - .env.* 通配：被忽略的 .env.local 成副本，入库的 .env.example 由检出自带
@@ -165,6 +165,18 @@ class WorktreeShareTest(unittest.TestCase):
         self.assert_link_to(wt / ".claude", self.root / ".claude")
         self.assertTrue((wt / ".claude" / "commands" / "review.md").is_file())
         self.assertTrue((wt / ".claude" / "hooks" / "pre.sh").is_file())
+        self.assertEqual(self.status(wt), "")
+        self.assertIn(self.summary(1, 0, 0), proc.stdout)
+
+    def test_pi_project_dir_is_linked(self) -> None:
+        """pi 的项目级目录 .pi/（settings.json、extensions、prompts 等）被忽略时，与其他工具目录一样整目录软链。"""
+        self.write(".gitignore", ".worktrees/\n.pi/\n")
+        self.commit_all()
+        self.write(".pi/settings.json", "{}\n")
+        wt = self.add_worktree("pi")
+        proc = self.run_share(wt)
+        self.assert_link_to(wt / ".pi", self.root / ".pi")
+        self.assertTrue((wt / ".pi" / "settings.json").is_file())
         self.assertEqual(self.status(wt), "")
         self.assertIn(self.summary(1, 0, 0), proc.stdout)
 
