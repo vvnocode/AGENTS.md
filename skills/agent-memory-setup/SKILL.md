@@ -93,6 +93,7 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.agents\skills\agent-
 | 仓根 `AGENTS.md`、`CLAUDE.md` 与记忆索引合计超过 65,536 字节 | dsh 每条指令链有字节预算，超出时先丢最宽泛的文件，即仓根 `AGENTS.md`，只在给模型的规则消息里留一行 `Workspace instruction budget 65536 bytes: omitted AGENTS.md`（0.2.2-rc.5 实测） | setup 在超预算时不建软链；建好之后才长过预算的要自己留意：`cat AGENTS.md CLAUDE.md .memory/MEMORY.md \| wc -c`，索引保持一行一条，超了就精简后重跑 setup |
 | 2026-12 之前接线的仓库 | 没有 `AGENTS.local.md` 这条软链，dsh 会话开头仍然不带记忆索引 | 重跑一次 setup（幂等，只补缺）；已有的 worktree 再跑一次 `worktree-share.sh link <worktree路径>` |
 | pi 的项目没被信任 | 仓内 `.pi/` 与 `.agents/skills/` 不加载；`pi -p`、JSON、RPC 模式不会弹确认，默认**静默跳过**，同名 skill 退回用全局那份。规则文件和记忆索引不受影响 | 在该仓库的 pi 里执行 `/trust`，或启动时加 `-a`；想全部放行就在 `~/.pi/agent/settings.json` 设 `"defaultProjectTrust": "always"` |
+| 仓内 `.agents/skills/` 与全局有同名 skill（如 llm-wiki 的专项实例） | pi 每次启动在 `[Skill warnings]` 下各列一条 `collision`，项目已信任时用仓内那份，全局的标 `skipped` | 预期行为，不用处理 |
 | pi 用 `-ne`（`--no-extensions`）启动，或安装时设了 `RULES_NO_HOOKS=1` | 扩展没加载，会话开头不带记忆索引 | 去掉该参数；或不带该变量重跑根目录 `install.sh` |
 | 规则只写在 Claude 那侧 | Codex / Antigravity CLI / dsh / opencode / pi 不知道 `.memory/` 存在，各写各的或不写 | 不能省：全局规则或 `--with-rule` 二选一 |
 | 规则文件超过 24,000 字节 | Antigravity CLI 按行截断单个规则文件，丢的是文件末尾；终端**不提示**，只在系统提示里留 `<truncated N bytes>`、在 `~/.gemini/antigravity-cli/cli.log` 记一行 `Rule file … truncated` 告警。全局与常驻规则合计超过 2 万 token 时，最大的文件降级为一行路径指针 | 控制规则正本体积；改大后 `grep truncated ~/.gemini/antigravity-cli/cli.log`，或按「验证」里的会话库方法比对注入全文 |
@@ -119,7 +120,7 @@ pi 把规则文件放进系统提示，但「会话开始先读 `.memory/MEMORY.
 - **每个会话只读一次**：新建、恢复会话或 `/reload` 时重读。会话中途索引变了不跟，否则系统提示跟着变，提示缓存会失效。
 - **没走的路**：在仓内建 `.pi/APPEND_SYSTEM.md` 软链指向索引，与 dsh 的做法更像，但它要项目先被信任，只在仓根启动时有效，还会顶掉用户自己的全局 `APPEND_SYSTEM.md`。`AGENTS.override.md` 是替换同目录的 `AGENTS.md`，不是追加，不能用。
 - **不做**：扩展不触发 `memory-sync`。Codex 记忆仍由 Claude 与 Codex 的会话开始钩子同步，pi 读到的是上一次同步后的结果。
-- **实测范围**：pi 1.10.0，macOS，交互界面、`-p` 与 RPC 三种模式。Windows 侧的 `install.ps1` 只在 macOS 的 pwsh 上跑过契约测试。扩展依赖 pi 的 `session_start`、`before_agent_start` 事件与 `systemPromptOptions.sections`，升级 pi 后按「验证」里的命令复查。
+- **实测范围**：pi 1.10.0，macOS，交互界面、`-p` 与 RPC 三种模式。Windows 侧的 `install.ps1` 只在 macOS 的 pwsh 上跑过契约测试。扩展依赖 pi 的 `session_start`、`before_agent_start` 事件与可写的 `systemPromptOptions.sections`；最后一项更新日志没写明从哪版开始，最早在 1.2.0 提到，更早的版本不保证可用。升级 pi 后按「验证」里的命令复查。
 
 ## 工具记忆同步
 
